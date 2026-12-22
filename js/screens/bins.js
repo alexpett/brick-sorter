@@ -170,6 +170,23 @@ let colorFilter = null; // colour id chosen with the Colour Wall (bin view)
 let offOnly = false; // storage bin: only lines outside the bin’s colour rule
 let neededOnly = false; // storage bin: only lines an active set still wants
 
+// Explains a possible match in storage. The app never counts or moves it by itself: the user decides.
+async function nearMatchDialog(row) {
+  const why = { 'other colour': 'This is the same part in a different colour. Either it was logged in the wrong colour, or the set’s list uses a colour that looks the same to you.', 'other part number': 'This looks like the same accessory under a different part number. Rebrickable lists near-identical moulds separately, so it may be a labelling difference between the scan and the set’s parts list.' };
+  const items = row.near.map((n) => `<li><span class="pinfo"><span class="pname">${esc(n.x.line.name || n.x.line.part_num)}</span>
+      <span class="pmeta"><span class="swatch${n.x.line.is_trans ? ' trans' : ''}" style="--c:#${esc(safeRgb(n.x.line.rgb))}"></span> ${esc(n.x.line.color_name)} · ${esc(n.x.line.part_num)} · ${fmt(n.x.line.qty)} in <strong>${esc(n.x.bin.label)}</strong><br><em>${esc(n.why)}</em></span></span>
+      <button class="btn small lozenge" value="bin:${esc(n.x.bin.id)}" formnovalidate>Open ${esc(n.x.bin.label)}</button></li>`).join('');
+  const reasons = [...new Set(row.near.map((n) => n.why))].map((w) => `<p class="hint">${esc(why[w])}</p>`).join('');
+  const v = await openDialog(`
+    <h2>Possible match in storage</h2>
+    <p>The set needs <strong>${esc(row.color_name)} ${esc(row.name)}</strong> (${esc(row.part_num)}). That isn’t in storage, but something close is:</p>
+    <ul class="parts nearlist">${items}</ul>
+    ${reasons}
+    <p class="hint">Nothing is changed automatically. If it is the right brick, take it out of storage yourself and log it again with the set’s colour or part number.</p>
+    <div class="row"><button class="btn primary" value="ok">Close</button></div>`);
+  if (typeof v === 'string' && v.startsWith('bin:')) location.hash = `#/bin/${v.slice(4)}`;
+}
+
 export async function renderBin(id, keepMode = false) {
   if (!keepMode) { binMode = 'missing'; pickOnly = false; loadPickOpen(id); colorFilter = null; neededOnly = false; offOnly = false; }
   const ctx = await bins.loadContext();
@@ -378,7 +395,7 @@ export async function renderBin(id, keepMode = false) {
               ${from ? '<br>' : ''}<span class="swatch${l.is_trans ? ' trans' : ''}" style="--c:#${esc(l.rgb)}"></span>
               ${esc(l.color_name)}${from ? '' : ` · ${esc(l.part_num)}`}${l.sticker ? ' <span class="tag">sticker</span>' : ''}
               ${!from ? `<br><span class="tag sm bad">${fmt(l.rem)} required</span>${l.have ? ` <span class="tag sm">Have ${fmt(l.have)} of ${fmt(l.qty)}</span>` : ''}` : ''}
-              ${!l.avail && l.near?.length ? `<br><span class="tag sm warn" title="Stored, but not an exact match, so it is not counted">Not an exact match in storage: ${esc(l.near.map((n) => `${n.x.line.color_name} ${n.x.line.part_num} ×${fmt(n.x.line.qty)} in ${n.x.bin.label} (${n.why})`).join('; '))}</span>` : ''}
+              ${!l.avail && l.near?.length ? `<button type="button" class="iconbtn infobtn" data-near="${esc(l.id)}" aria-label="Possible match in storage, tap for details" title="Possible match in storage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r="0.6" fill="currentColor"/></svg></button>` : ''}
               ${l.avail ? (from ? `<br><span class="tag sm ${from.qty >= l.rem ? 'ok' : 'bad'}">${fmt(from.qty)} available · ${fmt(l.rem)} required</span>` : `<br><span class="tag sm ${l.avail >= l.rem ? 'ok' : 'warn'}">In storage: ${fmt(l.avail)} · ${esc([...new Set(l.stock.map((x) => x.bin.label))].join(', '))}</span>`) : ''}
             </span>
           </span>
@@ -522,6 +539,12 @@ export async function renderBin(id, keepMode = false) {
         if (moved) toast(`Took ${fmt(moved)} ${moved === 1 ? 'brick' : 'bricks'} out of storage.`);
         return moved > 0;
       });
+      return;
+    }
+    const nb = e.target.closest('[data-near]');
+    if (nb) {
+      const row = missing.find((l) => l.id === nb.dataset.near);
+      if (row?.near?.length) await nearMatchDialog(row);
       return;
     }
     const tb = e.target.closest('[data-take]');

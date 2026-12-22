@@ -739,3 +739,7 @@ a.btn.primary { color: var(--accent-ink); }
 /* frame + glass logging */
 .glassrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .glassrow .hint { flex-basis: 100%; margin: 0; }
+
+/* possible match in storage */
+.infobtn { width: 44px; height: 44px; margin: -8px 0 -8px -4px; color: var(--warn); border-color: transparent; vertical-align: middle; }
+.nearlist li { display: flex; align-items: center; gap: 8px; }

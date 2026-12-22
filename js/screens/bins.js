@@ -211,9 +211,26 @@ export async function renderBin(id, keepMode = false) {
         stock.get(k).push({ line: l, bin: b });
       }
     }
+    // Why something that looks stored may not count: the same part in another colour, or (for minifigure
+    // accessories, which come in near-identical moulds) a similar accessory under another part number.
+    const accKey = (name) => String(name || '').toLowerCase().replace(/[\[(].*$/, '').split(/\s+/).filter(Boolean).slice(0, 3).join(' ');
+    const byPart = new Map();
+    const byAcc = new Map();
+    for (const list of stock.values()) {
+      for (const x of list) {
+        if (!byPart.has(x.line.part_num)) byPart.set(x.line.part_num, []);
+        byPart.get(x.line.part_num).push(x);
+        if (x.line.cat_id === 27) { const k = accKey(x.line.name); if (!byAcc.has(k)) byAcc.set(k, []); byAcc.get(k).push(x); }
+      }
+    }
     for (const m of missing) {
       m.stock = stock.get(`${m.part_num}|${m.color_id}`) || [];
       m.avail = m.stock.reduce((n, x) => n + x.line.qty, 0);
+      if (!m.avail) {
+        const otherColour = (byPart.get(m.part_num) || []).filter((x) => x.line.color_id !== m.color_id);
+        const similar = m.cat_id === 27 ? (byAcc.get(accKey(m.name)) || []).filter((x) => x.line.part_num !== m.part_num) : [];
+        m.near = [...otherColour.map((x) => ({ x, why: 'other colour' })), ...similar.map((x) => ({ x, why: 'other part number' }))].slice(0, 3);
+      }
     }
   }
   if (isActive) lines.sort((a, b) => (catOfPart.get(a.part_num) || 'Other').localeCompare(catOfPart.get(b.part_num) || 'Other') || (a.name || '').localeCompare(b.name || '') || a.color_name.localeCompare(b.color_name));
@@ -361,6 +378,7 @@ export async function renderBin(id, keepMode = false) {
               ${from ? '<br>' : ''}<span class="swatch${l.is_trans ? ' trans' : ''}" style="--c:#${esc(l.rgb)}"></span>
               ${esc(l.color_name)}${from ? '' : ` · ${esc(l.part_num)}`}${l.sticker ? ' <span class="tag">sticker</span>' : ''}
               ${!from ? `<br><span class="tag sm bad">${fmt(l.rem)} required</span>${l.have ? ` <span class="tag sm">Have ${fmt(l.have)} of ${fmt(l.qty)}</span>` : ''}` : ''}
+              ${!l.avail && l.near?.length ? `<br><span class="tag sm warn" title="Stored, but not an exact match, so it is not counted">Not an exact match in storage: ${esc(l.near.map((n) => `${n.x.line.color_name} ${n.x.line.part_num} ×${fmt(n.x.line.qty)} in ${n.x.bin.label} (${n.why})`).join('; '))}</span>` : ''}
               ${l.avail ? (from ? `<br><span class="tag sm ${from.qty >= l.rem ? 'ok' : 'bad'}">${fmt(from.qty)} available · ${fmt(l.rem)} required</span>` : `<br><span class="tag sm ${l.avail >= l.rem ? 'ok' : 'warn'}">In storage: ${fmt(l.avail)} · ${esc([...new Set(l.stock.map((x) => x.bin.label))].join(', '))}</span>`) : ''}
             </span>
           </span>

@@ -92,7 +92,7 @@ export async function exportSorting(ctx) {
   const out = {
     exported: new Date().toISOString(),
     note: 'Pieces held in storage bins, the storage rules in force, and the last storage choices made on this device.',
-    storage_bins: storage.map((b) => ({ label: b.label, description: b.desc || '', full: !!b.full, pieces: partCount(ctx.byBin.get(b.id) || []), colour_rule: bins.binPalette(b).map((i) => colour(i)?.name).filter(Boolean) })),
+    storage_bins: storage.map((b) => ({ label: b.label, description: b.desc || '', full: !!b.full, pieces: partCount(ctx.byBin.get(b.id) || []), colour_rule_mode: bins.binPaletteMode(b), colour_rule: bins.binPalette(b).map((i) => colour(i)?.name).filter(Boolean) })),
     category_rules: Object.entries(ctx.catMap || {}).map(([cat, bin]) => ({ category: refdata.categoryName(Number(cat)), bin: label(bin) })),
     part_exceptions: Object.entries(ctx.overrides || {}).map(([part, bin]) => ({ part_num: part, bin: label(bin) })),
     recent_choices: log.map((e) => ({ when: e.t, category: refdata.categoryName(e.cat), part_num: e.part, colour: e.col != null ? colour(e.col)?.name : undefined, chosen: label(e.bin), suggested: e.sug ? label(e.sug) : null })),
@@ -781,11 +781,11 @@ export async function editBinDialog(bin, ctx, lines) {
   const isNew = !bin;
   const d = {
     label: bin?.label || '', short: bin?.short || '',
-    colors: bins.binColors(bin), palette: bins.binPalette(bin),
+    colors: bins.binColors(bin), palette: bins.binPalette(bin), mode: bins.binPaletteMode(bin),
   };
   let err = '';
   for (;;) {
-    const view = { ...(bin || { type: 'storage', label: d.label }), label: d.label, colors: d.colors, color: d.colors[0] || null, palette: d.palette.length ? d.palette : null, short: d.short };
+    const view = { ...(bin || { type: 'storage', label: d.label }), label: d.label, colors: d.colors, color: d.colors[0] || null, palette: d.palette.length ? d.palette : null, paletteMode: d.mode, short: d.short };
     const { value, data } = await openDialog(`
       <h2>${isNew ? 'Add bin' : 'Edit bin'}</h2>
       ${err ? `<p class="hint err" role="alert">${esc(err)}</p>` : ''}
@@ -795,7 +795,7 @@ export async function editBinDialog(bin, ctx, lines) {
       <input id="es" name="short" maxlength="3" autocomplete="off" placeholder="${esc((d.label || 'AB').slice(0, 2).toUpperCase())}" value="${esc(d.short)}">
       <div class="editrows">
         <button class="btn block editrow" value="colour" formnovalidate><span>Bin colour</span>${d.colors.length ? bins.colorSquare(view) : '<small>Not set</small>'}</button>
-        <button class="btn block editrow" value="rule" formnovalidate><span>Sorting rule · colours</span><small>${d.palette.length ? `${d.palette.length} ${d.palette.length === 1 ? 'colour' : 'colours'}` : 'Any colour'}</small></button>
+        <button class="btn block editrow" value="rule" formnovalidate><span>Sorting rule · colours</span><small>${d.palette.length ? `${d.mode === 'exclude' ? 'Not ' : ''}${d.palette.length} ${d.palette.length === 1 ? 'colour' : 'colours'}` : 'Any colour'}</small></button>
       </div>
       <div class="row spread">
         <button class="btn" value="cancel" formnovalidate>Cancel</button>
@@ -806,7 +806,7 @@ export async function editBinDialog(bin, ctx, lines) {
     err = '';
     if (!value || value === 'cancel') return false;
     if (value === 'colour') { const r = await binColourDialog(view, { draft: true }); if (r) d.colors = r; continue; }
-    if (value === 'rule') { const r = await colourRuleDialog(view, ctx, lines || [], { draft: true }); if (r) d.palette = r; continue; }
+    if (value === 'rule') { const r = await colourRuleDialog(view, ctx, lines || [], { draft: true }); if (r) { d.palette = r.ids; d.mode = r.mode; } continue; }
     if (value === 'save') {
       try {
         let id = bin?.id;
@@ -814,7 +814,7 @@ export async function editBinDialog(bin, ctx, lines) {
         else if (d.label.trim() && d.label.trim() !== bin.label) await bins.renameStorageBin(id, d.label);
         await bins.setBinShort(id, d.short);
         await bins.setBinColors(id, d.colors);
-        await bins.setBinPalette(id, d.palette);
+        await bins.setBinPalette(id, d.palette, d.mode);
         return id;
       } catch (e) { err = e.message || 'Could not save.'; }
     }
@@ -826,26 +826,37 @@ function paletteDots(bin, max = 8) {
   const ids = bins.binPalette(bin);
   const cs = ids.map((i) => refdata.ref.colorById.get(i)).filter(Boolean);
   if (!cs.length) return '';
-  return `<span class="paldots" aria-hidden="true">${cs.slice(0, max).map((c) => `<span class="swatch${c.is_trans ? ' trans' : ''}" style="--c:#${esc(safeRgb(c.rgb))}"></span>`).join('')}${cs.length > max ? `<small>+${cs.length - max}</small>` : ''}</span>`;
+  return `<span class="paldots${bins.binPaletteMode(bin) === 'exclude' ? ' excl' : ''}" aria-hidden="true">${cs.slice(0, max).map((c) => `<span class="swatch${c.is_trans ? ' trans' : ''}" style="--c:#${esc(safeRgb(c.rgb))}"></span>`).join('')}${cs.length > max ? `<small>+${cs.length - max}</small>` : ''}</span>`;
 }
 
 function paletteRow(bin) {
   const ids = bins.binPalette(bin);
-  if (!ids.length) return '<p class="hint">Takes any colour. Tap the pencil to limit this bin to certain colours.</p>';
+  if (!ids.length) return '<p class="hint">Takes any colour. Tap the pencil to limit this bin to certain colours, or to leave some out.</p>';
   const names = ids.map((i) => refdata.ref.colorById.get(i)?.name).filter(Boolean);
-  return `<p class="hint palrow">${paletteDots(bin, 12)} Only: ${esc(names.join(', '))}</p>`;
+  return `<p class="hint palrow">${paletteDots(bin, 12)} ${bins.binPaletteMode(bin) === 'exclude' ? 'Never' : 'Only'}: ${esc(names.join(', '))}</p>`;
 }
 
 // Edit which colours a storage bin holds. Resolves true if it was changed.
 async function colourRuleDialog(bin, ctx, lines, { draft = false } = {}) {
   let sel = bins.binPalette(bin);
+  let mode = bins.binPaletteMode(bin);
   const colour = (i) => refdata.ref.colorById.get(i);
+  // Colour families that appear on the colour wall for this app, with how many of their colours are chosen.
+  const families = refdata.COLOUR_FAMILIES.map((f) => ({ f, ids: refdata.coloursInFamily(f).map((c) => c.id) }));
   for (;;) {
     const value = await openDialog(`
       <h2>Colour rule · ${esc(bin.label)}</h2>
-      <p class="hint">Choose the colours that belong in this bin. New bricks in those colours are suggested here, and colours you leave out are suggested elsewhere. Leave it empty and the bin takes any colour.</p>
-      <div class="flagrow">${sel.map((i) => { const c = colour(i); return c ? `<button class="chip" value="rm${i}" formnovalidate aria-label="Remove ${esc(c.name)}"><span class="swatch${c.is_trans ? ' trans' : ''}" style="--c:#${esc(safeRgb(c.rgb))}"></span> ${esc(c.name)} ✕</button>` : ''; }).join('') || '<span class="hint">Any colour.</span>'}</div>
-      <button class="btn block" value="add" formnovalidate>+ Choose colours</button>
+      <div class="flagrow" role="group" aria-label="Rule type">
+        <button class="chip" value="mode-include" aria-pressed="${mode === 'include'}" formnovalidate>Only these colours</button>
+        <button class="chip" value="mode-exclude" aria-pressed="${mode === 'exclude'}" formnovalidate>Everything except these</button>
+      </div>
+      <p class="hint">${mode === 'include'
+        ? 'Choose the colours that belong in this bin. New bricks in those colours are suggested here, and other colours are suggested elsewhere.'
+        : 'Choose the colours this bin never takes. Any other colour can go here, and the colours you pick are suggested elsewhere.'} Leave it empty and the bin takes any colour.</p>
+      <div class="flagrow">${sel.map((i) => { const c = colour(i); return c ? `<button class="chip" value="rm${i}" formnovalidate aria-label="Remove ${esc(c.name)}"><span class="swatch${c.is_trans ? ' trans' : ''}" style="--c:#${esc(safeRgb(c.rgb))}"></span>${esc(c.name)} ×</button>` : ''; }).join('')}</div>
+      <p class="hint">Add a whole colour at once:</p>
+      <div class="flagrow famrow">${families.map(({ f, ids }) => { const n = ids.filter((i) => sel.includes(i)).length; return `<button class="chip" value="fam:${esc(f)}" aria-pressed="${n === ids.length && n > 0}" formnovalidate>${esc(f)}${n ? ` · ${n}` : ''}</button>`; }).join('')}</div>
+      <button class="btn block" value="add" formnovalidate>+ Choose individual colours</button>
       ${lines.length ? '<button class="btn block" value="fromBin" formnovalidate>Use the colours in this bin now</button>' : ''}
       <div class="row spread">
         <button class="btn" value="reset" formnovalidate>Any colour</button>
@@ -854,17 +865,29 @@ async function colourRuleDialog(bin, ctx, lines, { draft = false } = {}) {
         <button class="btn primary" value="save">Save</button>
       </div>`);
     if (!value || value === 'cancel') return draft ? null : false;
-    if (value === 'save') { if (draft) return sel; await bins.setBinPalette(bin.id, sel); toast(sel.length ? `${bin.label} now only takes ${sel.length} ${sel.length === 1 ? 'colour' : 'colours'}.` : `${bin.label} takes any colour.`); return true; }
+    if (value === 'save') {
+      if (draft) return { ids: sel, mode };
+      await bins.setBinPalette(bin.id, sel, mode);
+      toast(!sel.length ? `${bin.label} takes any colour.` : mode === 'exclude' ? `${bin.label} now never takes ${sel.length} ${sel.length === 1 ? 'colour' : 'colours'}.` : `${bin.label} now only takes ${sel.length} ${sel.length === 1 ? 'colour' : 'colours'}.`);
+      return true;
+    }
+    if (value === 'mode-include' || value === 'mode-exclude') { mode = value.slice(5); continue; }
     if (value === 'reset') { sel = []; continue; }
+    if (value.startsWith('fam:')) {
+      const ids = families.find((x) => x.f === value.slice(4))?.ids || [];
+      sel = ids.every((i) => sel.includes(i)) ? sel.filter((i) => !ids.includes(i)) : [...new Set([...sel, ...ids])];
+      continue;
+    }
     if (value === 'fromBin') {
       const n = new Map();
       for (const l of lines) n.set(l.color_id, (n.get(l.color_id) || 0) + l.qty);
       const total = [...n.values()].reduce((a, b) => a + b, 0) || 1;
       sel = [...n].filter(([, q]) => q / total >= 0.03).map(([cid]) => cid); // ignore the odd stray brick
+      mode = 'include';
       continue;
     }
     if (value === 'add') {
-      const r = await pickColor(null, { multi: sel, title: 'Colour Wall · colours for this bin' });
+      const r = await pickColor(null, { multi: sel, title: mode === 'exclude' ? 'Colour Wall · colours to leave out' : 'Colour Wall · colours for this bin' });
       if (Array.isArray(r)) sel = r;
       continue;
     }

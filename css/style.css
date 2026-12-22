@@ -745,3 +745,8 @@ a.btn.primary { color: var(--accent-ink); }
 .nearlist li { display: flex; align-items: center; gap: 8px; }
 
 .nearbtns { display: flex; flex-direction: column; gap: 6px; margin-left: auto; }
+
+/* colour rule: exclude mode and families */
+.paldots.excl .swatch { position: relative; opacity: .6; }
+.paldots.excl .swatch::before { content: ""; position: absolute; left: -2px; right: -2px; top: 50%; border-top: 2px solid var(--danger); transform: rotate(-35deg); }
+.famrow { margin-bottom: 8px; }

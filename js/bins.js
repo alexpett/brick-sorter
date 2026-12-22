@@ -166,16 +166,21 @@ export function allocate(ctx, partNum, colorId, qty) {
 // ---------- colour rules ----------
 // A storage bin may hold only certain colours (its `palette`, a list of colour ids). No palette = any colour.
 export const binPalette = (bin) => (Array.isArray(bin?.palette) ? bin.palette.filter((x) => Number.isInteger(x)) : []);
+// A colour rule either lists the only colours the bin takes ('include', the default) or the colours it never takes ('exclude').
+export const binPaletteMode = (bin) => (bin?.paletteMode === 'exclude' ? 'exclude' : 'include');
 export const acceptsColour = (bin, colorId) => {
   const p = binPalette(bin);
-  return !p.length || colorId === null || colorId === undefined || p.includes(colorId);
+  if (!p.length || colorId === null || colorId === undefined) return true;
+  return binPaletteMode(bin) === 'exclude' ? !p.includes(colorId) : p.includes(colorId);
 };
+// True when the bin’s rule names this colour as one it is for (so it is the natural home for it).
+export const listsColour = (bin, colorId) => binPaletteMode(bin) === 'include' && binPalette(bin).includes(colorId);
 
-export async function setBinPalette(binId, ids) {
+export async function setBinPalette(binId, ids, mode = 'include') {
   const bin = await db.get('bins', binId);
   if (!bin || bin.deleted || bin.type !== 'storage' || bin.locked) throw new Error('That bin cannot have a colour rule.');
   const list = [...new Set((ids || []).filter((x) => Number.isInteger(x)))];
-  await db.put('bins', { ...bin, palette: list.length ? list : null, updated: nowIso() });
+  await db.put('bins', { ...bin, palette: list.length ? list : null, paletteMode: list.length && mode === 'exclude' ? 'exclude' : null, updated: nowIso() });
 }
 
 // How many pieces of each category are in each storage bin (what the bin already holds).
@@ -205,7 +210,7 @@ export function resolveStorage(ctx, part, colorId = null) {
   const cat = part.cat_id ?? null;
   const catBinId = cat !== null ? ctx.catMap[String(cat)] : null;
   const held = (b) => (cat !== null ? (catHeld(ctx).get(b.id)?.get(cat) || 0) : 0);
-  const fits = colorId !== null && colorId !== undefined ? stores.filter((b) => binPalette(b).includes(colorId)) : [];
+  const fits = colorId !== null && colorId !== undefined ? stores.filter((b) => listsColour(b, colorId)) : [];
   const related = fits.filter((b) => b.id === catBinId || held(b) > 0)
     .sort((x, y) => (y.id === catBinId) - (x.id === catBinId) || held(y) - held(x) || binPalette(x).length - binPalette(y).length);
   if (related.length) return related[0].id;
@@ -249,7 +254,7 @@ export async function learnStorage({ part, chosenId, suggestedId, ctx, catName, 
   log.push({ t: nowIso(), cat: part.cat_id ?? null, part: part.part_num, col: colorId, bin: chosenId, sug: suggestedId || null });
   await db.setSetting('storageLog', log);
   // A bin with a colour rule that lists this colour is simply the right place for it: nothing to learn.
-  if (colorId !== null && binPalette(chosen).includes(colorId)) return '';
+  if (colorId !== null && listsColour(chosen, colorId)) return '';
   const catKey = part.cat_id != null ? String(part.cat_id) : null;
   const named = catName ? `“${catName}”` : 'this part';
 
@@ -485,7 +490,7 @@ export async function openNextStorageBin(fromId) {
   const label = nextBinLabel(from, await getBins());
   if (!label) throw new Error('The next bin is already open.');
   const bin = await addStorageBin(label);
-  const copy = { ...bin, desc: from.desc || '', colors: from.colors ?? null, color: from.color ?? null, palette: from.palette ?? null, updated: nowIso() };
+  const copy = { ...bin, desc: from.desc || '', colors: from.colors ?? null, color: from.color ?? null, palette: from.palette ?? null, paletteMode: from.paletteMode ?? null, updated: nowIso() };
   await db.put('bins', copy);
   let moved = 0;
   for (const key of ['categoryMap', 'partOverrides']) {

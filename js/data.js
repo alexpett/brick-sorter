@@ -153,3 +153,41 @@ export function partImg(partNum, colorId, known) {
   if (!partNum) return null;
   return `https://cdn.rebrickable.com/media/parts/ldraw/${colorId ?? 15}/${encodeURIComponent(partNum)}.png`;
 }
+
+// ---------- colour families (for “all the greens”) ----------
+export const COLOUR_FAMILIES = ['Reds', 'Oranges', 'Yellows', 'Greens', 'Blues', 'Purples', 'Pinks', 'Browns and tans', 'Black, white and greys', 'Transparent'];
+
+// A colour’s family, worked out from its RGB so new colours sort themselves.
+export function colourFamily(c) {
+  if (!c) return null;
+  if (c.is_trans || /^(glitter |opal )?trans-/i.test(c.name)) return 'Transparent';
+  // Official names are the best guide; the RGB decides only what the name doesn’t.
+  const n = c.name.toLowerCase();
+  if (/pink|salmon|coral/.test(n)) return 'Pinks';
+  if (/purple|lavender|violet|lilac|magenta/.test(n)) return 'Purples';
+  if (/brown|tan\b|nougat|copper|dark orange|terracotta|sienna|umber/.test(n)) return 'Browns and tans';
+  if (/gr[ae]y|black|white|silver|titanium|charcoal|metal\b/.test(n)) return 'Black, white and greys';
+  if (/green|lime/.test(n)) return 'Greens';
+  if (/blue|azure|turquoise/.test(n)) return 'Blues';
+  if (/orange/.test(n)) return 'Oranges';
+  if (/yellow|gold/.test(n)) return 'Yellows';
+  if (/\bred\b|rust/.test(n)) return 'Reds';
+  const r = parseInt(c.rgb.slice(0, 2), 16) / 255, g = parseInt(c.rgb.slice(2, 4), 16) / 255, b = parseInt(c.rgb.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h *= 60;
+  if (sat < 0.14 || l < 0.1) return 'Black, white and greys';
+  if (h >= 8 && h < 55 && (l < 0.42 || sat < 0.5)) return 'Browns and tans';
+  if (h >= 300 && h < 350) return 'Pinks';
+  if (h >= 350 || h < 8) return l > 0.68 ? 'Pinks' : 'Reds';
+  if (h < 42) return l > 0.68 && sat < 0.9 ? 'Pinks' : 'Oranges';
+  if (h < 68) return 'Yellows';
+  if (h < 170) return 'Greens';
+  if (h < 255) return 'Blues';
+  return 'Purples';
+}
+export function coloursInFamily(family) {
+  return ref.colors.filter((c) => c.id >= 0 && c.id < 9999 && colourFamily(c) === family);
+}

@@ -173,18 +173,39 @@ let neededOnly = false; // storage bin: only lines an active set still wants
 // Explains a possible match in storage. The app never counts or moves it by itself: the user decides.
 async function nearMatchDialog(row) {
   const why = { 'other colour': 'This is the same part in a different colour. Either it was logged in the wrong colour, or the set’s list uses a colour that looks the same to you.', 'other part number': 'This looks like the same accessory under a different part number. Rebrickable lists near-identical moulds separately, so it may be a labelling difference between the scan and the set’s parts list.' };
-  const items = row.near.map((n) => `<li><span class="pinfo"><span class="pname">${esc(n.x.line.name || n.x.line.part_num)}</span>
+  const items = row.near.map((n, i) => `<li><span class="pinfo"><span class="pname">${esc(n.x.line.name || n.x.line.part_num)}</span>
       <span class="pmeta"><span class="swatch${n.x.line.is_trans ? ' trans' : ''}" style="--c:#${esc(safeRgb(n.x.line.rgb))}"></span> ${esc(n.x.line.color_name)} · ${esc(n.x.line.part_num)} · ${fmt(n.x.line.qty)} in <strong>${esc(n.x.bin.label)}</strong><br><em>${esc(n.why)}</em></span></span>
-      <button class="btn small lozenge" value="bin:${esc(n.x.bin.id)}" formnovalidate>Open ${esc(n.x.bin.label)}</button></li>`).join('');
+      <span class="nearbtns"><button class="btn small lozenge primary" value="match:${i}" formnovalidate>Treat as a match</button><button class="btn small lozenge" value="bin:${esc(n.x.bin.id)}" formnovalidate>Open ${esc(n.x.bin.label)}</button></span></li>`).join('');
   const reasons = [...new Set(row.near.map((n) => n.why))].map((w) => `<p class="hint">${esc(why[w])}</p>`).join('');
   const v = await openDialog(`
     <h2>Possible match in storage</h2>
     <p>The set needs <strong>${esc(row.color_name)} ${esc(row.name)}</strong> (${esc(row.part_num)}). That isn’t in storage, but something close is:</p>
     <ul class="parts nearlist">${items}</ul>
     ${reasons}
-    <p class="hint">Nothing is changed automatically. If it is the right brick, take it out of storage yourself and log it again with the set’s colour or part number.</p>
+    <p class="hint">Nothing is changed unless you choose. <strong>Treat as a match</strong> takes the stored brick out of storage and puts it in this set’s bin as ${esc(row.color_name)} ${esc(row.part_num)}. You can undo it straight afterwards.</p>
     <div class="row"><button class="btn primary" value="ok">Close</button></div>`);
   if (typeof v === 'string' && v.startsWith('bin:')) location.hash = `#/bin/${v.slice(4)}`;
+  if (typeof v === 'string' && v.startsWith('match:')) return row.near[Number(v.slice(6))] || null;
+  return null;
+}
+
+// Moves a near match out of storage into the set’s bin under the set’s own part number and colour.
+// The stored brick keeps a note of what it was logged as. Only ever runs when the user taps the button.
+async function treatAsMatch(row, bin, near) {
+  const line = near.x.line;
+  const qty = Math.min(row.rem, line.qty);
+  const now = new Date().toISOString();
+  await db.put('inventory', qty === line.qty ? { ...line, qty: 0, deleted: true, updated: now } : { ...line, qty: line.qty - qty, updated: now });
+  await bins.saveToBins({
+    part: { part_num: row.part_num, name: row.name, cat_id: row.cat_id },
+    color: { id: row.color_id, name: row.color_name, rgb: row.rgb },
+    flags: { sticker: !!row.sticker, printed: false, other: false },
+    note: `Treated as a match: logged as ${line.color_name} ${line.part_num}`,
+    items: [{ binId: bin.id, qty }],
+    log: false,
+  });
+  toast(`Treated ${fmt(qty)} × ${line.color_name} ${line.part_num} as ${row.color_name} ${row.part_num} and moved it to Bin ${bin.number}.`);
+  return true;
 }
 
 export async function renderBin(id, keepMode = false) {
@@ -544,7 +565,10 @@ export async function renderBin(id, keepMode = false) {
     const nb = e.target.closest('[data-near]');
     if (nb) {
       const row = missing.find((l) => l.id === nb.dataset.near);
-      if (row?.near?.length) await nearMatchDialog(row);
+      if (row?.near?.length) {
+        const chosen = await nearMatchDialog(row);
+        if (chosen) await withUndo('treating as a match', () => treatAsMatch(row, bin, chosen));
+      }
       return;
     }
     const tb = e.target.closest('[data-take]');

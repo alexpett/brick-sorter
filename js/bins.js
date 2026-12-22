@@ -466,6 +466,37 @@ export async function addStorageBin(label) {
   return bin;
 }
 
+// The name for the bin that follows a full one: "Bricks colour 1" -> "Bricks colour 2", "Plates" -> "Plates 2".
+// Null if that name is already taken (the next bin is already open) or the bin can't have a successor.
+export function nextBinLabel(bin, allBins) {
+  if (!bin || bin.type !== 'storage' || bin.locked) return null;
+  const label = bin.label.trim();
+  const m = /^(.*?)(\d+)\s*$/.exec(label);
+  const next = m ? `${m[1]}${Number(m[2]) + 1}` : `${label} 2`;
+  if (next.length > 30) return null;
+  const taken = allBins.some((b) => b.type === 'storage' && !b.deleted && b.label.toLowerCase() === next.toLowerCase());
+  return taken ? null : next;
+}
+
+// Opens the next bin after a full one: same description, colour icon and colour rule, and the "usual bin"
+// rules (by category or part) that pointed at the full bin now point at the new one.
+export async function openNextStorageBin(fromId) {
+  const from = await db.get('bins', fromId);
+  const label = nextBinLabel(from, await getBins());
+  if (!label) throw new Error('The next bin is already open.');
+  const bin = await addStorageBin(label);
+  const copy = { ...bin, desc: from.desc || '', colors: from.colors ?? null, color: from.color ?? null, palette: from.palette ?? null, updated: nowIso() };
+  await db.put('bins', copy);
+  let moved = 0;
+  for (const key of ['categoryMap', 'partOverrides']) {
+    const map = { ...((await db.getSetting(key)) || {}) };
+    let changed = false;
+    for (const k of Object.keys(map)) if (map[k] === fromId) { map[k] = bin.id; changed = true; moved++; }
+    if (changed) await db.setSetting(key, map);
+  }
+  return { bin: copy, moved };
+}
+
 export async function renameStorageBin(binId, label) {
   const clean = label.trim().slice(0, 30);
   if (!clean) throw new Error('Give the bin a name.');

@@ -538,11 +538,29 @@ export async function renderBin(id, keepMode = false) {
   $('#abandon')?.addEventListener('click', async () => {
     if (await confirmAbandon(bin.id)) location.hash = '#/bins';
   });
+  // After a bin is marked full: offer the next one with the same colours and rules.
+  const offerNextBin = async () => {
+    const next = bins.nextBinLabel(bin, await bins.getBins());
+    if (!next) return;
+    const ok = await ask({
+      title: `Open ${next}?`,
+      body: `${bin.label} is full. ${next} would keep its colour icon and colour rule, and take over its usual-bin rules.`,
+      ok: `Open ${next}`,
+      cancel: 'Not now',
+    });
+    if (!ok) return;
+    try {
+      const { bin: made } = await bins.openNextStorageBin(bin.id);
+      toast(`Opened ${made.label}.`);
+      location.hash = `#/bin/${made.id}`;
+    } catch (e) { toast(e.message); }
+  };
   const setFull = async (full) => {
     if (!!bin.full === full) return;
     await bins.setBinFull(bin.id, full);
     toast(full ? `${bin.label} marked as full.` : `${bin.label} is open again.`);
     await renderBin(id, true);
+    if (full) await offerNextBin();
   };
   $('#delBin')?.addEventListener('click', async () => {
     const n = partCount(lines);

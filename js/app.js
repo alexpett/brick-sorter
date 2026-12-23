@@ -442,9 +442,8 @@ async function renderSet(setNum) {
   const listEl = $('#partList');
   const draw = (q) => {
     const needle = q.trim().toLowerCase();
-    const shown = needle
-      ? lines.filter((l) => `${l.name} ${l.part_num} ${l.color_name} ${l.cat_name}`.toLowerCase().includes(needle))
-      : lines;
+    const fn = needle ? refdata.makeMatcher(needle) : null;
+    const shown = fn ? lines.filter((l) => fn(l._hay ??= refdata.normText(`${l.name} ${l.part_num} ${l.color_name} ${l.cat_name}`))) : lines;
     if (!shown.length) { listEl.innerHTML = '<p class="empty">No parts match.</p>'; return; }
     let html = '';
     let cat = null;

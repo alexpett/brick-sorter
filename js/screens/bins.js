@@ -374,7 +374,8 @@ export async function renderBin(id, keepMode = false) {
     </section>`;
 
   const listEl = $('#lineList');
-  const match = (l, q) => (l._hay ??= `${l.name} ${l.part_num} ${l.color_name} ${l.note || ''}`.toLowerCase()).includes(q);
+  let matchQ = null; let matchFn = null;
+  const match = (l, q) => { if (q !== matchQ) { matchQ = q; matchFn = refdata.makeMatcher(q); } return !matchFn || matchFn(l._hay ??= refdata.normText(`${l.name} ${l.part_num} ${l.color_name} ${l.note || ''}`)); };
   const byColor = (l) => colorFilter === null || l.color_id === colorFilter;
   const showMissing = isActive && binMode === 'missing';
   const offLines = !isAll && bin.type === 'storage' && bins.binPalette(bin).length ? lines.filter((l) => !bins.acceptsColour(bin, l.color_id)) : [];

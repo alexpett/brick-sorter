@@ -1,5 +1,5 @@
 // Caches the app shell so Brick Sorter opens offline. Rebrickable calls are never cached here.
-const CACHE = 'brick-sorter-v93';
+const CACHE = 'brick-sorter-v94';
 const SHELL = [
   './',
   'index.html',

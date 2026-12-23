@@ -43,19 +43,56 @@ export function loadRef() {
 
 const asPart = (i) => ({ part_num: ref.parts[i][0], name: ref.parts[i][1], cat_id: ref.parts[i][2] });
 
+
+// ---------- searching ----------
+// Words in any order, "1x1" the same as "1 x 1" (and "2 x 1" finds "1 x 2"), plural or singular,
+// grey or gray, tyre or tire. Everything is compared in a plain, lower-case form.
+export function normText(text) {
+  const t = String(text || '').toLowerCase().replace(/×/g, 'x')
+    .replace(/(\d)\s*x\s*(?=\d)/g, '$1 x ')
+    .replace(/[^a-z0-9.]+/g, ' ').replace(/\.(?!\d)/g, ' ').trim();
+  return ` ${t} `;
+}
+const DIMS = /\d+(?: x \d+)+/g;
+const SYN = [['grey', 'gray'], ['tire', 'tyre'], ['minifigure', 'minifig']];
+function wordAlts(w) {
+  const alts = new Set([w]);
+  if (w.length > 3 && w.endsWith('s')) alts.add(w.slice(0, -1));
+  for (const [a, b] of SYN) { if (w.includes(a)) alts.add(w.replace(a, b)); if (w.includes(b)) alts.add(w.replace(b, a)); }
+  return [...alts];
+}
+// Builds a test for a normalised ' text ' (from normText). null when the query has nothing to look for.
+export function makeMatcher(query) {
+  const q = normText(query);
+  const dims = (q.match(DIMS) || []).map((d) => d.split(' x ').map(Number).sort((a, b) => a - b));
+  const words = q.replace(DIMS, ' ').split(' ').filter((w) => w && w !== 'x').map(wordAlts);
+  if (!dims.length && !words.length) return null;
+  return (hay) => {
+    for (const alts of words) { let ok = false; for (const a of alts) if (hay.includes(a)) { ok = true; break; } if (!ok) return false; }
+    if (dims.length) {
+      const groups = (hay.match(DIMS) || []).map((d) => d.split(' x ').map(Number));
+      for (const need of dims) {
+        const found = groups.some((g) => { const pool = [...g]; return need.every((n) => { const i = pool.indexOf(n); if (i < 0) return false; pool.splice(i, 1); return true; }); });
+        if (!found) return false;
+      }
+    }
+    return true;
+  };
+}
+
 // Part number first, then parts from your own sets, then everything else.
 export function searchParts(query, yours = new Set(), limit = 40) {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const terms = q.split(/\s+/);
+  const match = makeMatcher(q);
   const exact = ref.byNum.get(q);
   const hits = [];
+  if (!match) return exact !== undefined ? [asPart(exact)] : [];
+  ref.norm ??= new Array(ref.parts.length);
   for (let i = 0; i < ref.parts.length; i++) {
     if (i === exact) continue;
-    const hay = ref.lower[i];
-    let ok = true;
-    for (const t of terms) if (!hay.includes(t)) { ok = false; break; }
-    if (!ok) continue;
+    const hay = (ref.norm[i] ??= normText(ref.lower[i]));
+    if (!match(hay)) continue;
     const pn = ref.parts[i][0].toLowerCase();
     const rank = pn.startsWith(q) ? 1 : yours.has(ref.parts[i][0]) ? 2 : 3;
     hits.push([rank, ref.parts[i][1].length, i]);

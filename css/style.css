@@ -672,8 +672,9 @@ label.camchip { cursor: pointer; }
 .tag.bad { color: var(--danger); border-color: var(--danger); background: transparent; }
 .pickstep .pqty { -moz-appearance: textfield; appearance: textfield; }
 .pickstep .pqty::-webkit-outer-spin-button, .pickstep .pqty::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-li.part .btns:has(.pickstep) { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+li.part .btns:has(.pickstep) { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 li.part .btns:has(.pickstep) .btn { width: 100%; }
+li.part .btns:has(.pickstep) .pickstep { align-self: flex-end; width: auto; }
 .tag.sm { font-size: 0.68rem; padding: 0 5px; white-space: nowrap; }
 .pickgroup { width: 100%; margin: 10px 0 4px; font: inherit; color: var(--text); text-align: left; cursor: pointer; box-sizing: border-box; }
 .pickgroup .cardtext { flex: 1; min-width: 0; }

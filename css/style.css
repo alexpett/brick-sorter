@@ -750,3 +750,5 @@ a.btn.primary { color: var(--accent-ink); }
 .paldots.excl .swatch { position: relative; opacity: .6; }
 .paldots.excl .swatch::before { content: ""; position: absolute; left: -2px; right: -2px; top: 50%; border-top: 2px solid var(--danger); transform: rotate(-35deg); }
 .famrow { margin-bottom: 8px; }
+
+.moreRow { text-align: center; padding: 12px 0 24px; }

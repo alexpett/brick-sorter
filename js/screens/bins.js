@@ -374,7 +374,7 @@ export async function renderBin(id, keepMode = false) {
     </section>`;
 
   const listEl = $('#lineList');
-  const match = (l, q) => `${l.name} ${l.part_num} ${l.color_name} ${l.note || ''}`.toLowerCase().includes(q);
+  const match = (l, q) => (l._hay ??= `${l.name} ${l.part_num} ${l.color_name} ${l.note || ''}`.toLowerCase()).includes(q);
   const byColor = (l) => colorFilter === null || l.color_id === colorFilter;
   const showMissing = isActive && binMode === 'missing';
   const offLines = !isAll && bin.type === 'storage' && bins.binPalette(bin).length ? lines.filter((l) => !bins.acceptsColour(bin, l.color_id)) : [];
@@ -398,6 +398,8 @@ export async function renderBin(id, keepMode = false) {
   };
   const safe = (rgb) => (/^[0-9a-f]{6}$/i.test(rgb || '') ? rgb : '999999');
   let bulkShown = [];
+  let pager = null;
+  const binById = new Map(ctx.bins.map((x) => [x.id, x]));
   const draw = (q) => {
     const needle = q.trim().toLowerCase();
     if (showMissing) {
@@ -459,10 +461,10 @@ export async function renderBin(id, keepMode = false) {
       listEl.innerHTML = `<p class="empty">${lines.length ? 'No bricks match.' : isAll ? 'Nothing has been sorted yet.' : 'Nothing found yet. Use the Missing tab or the Log tab.'}</p>`;
       return;
     }
-    listEl.innerHTML = `<ul class="parts">${shown.map((l) => {
-      const b = isAll ? ctx.bins.find((x) => x.id === l.bin_id) : null;
+    const lineHtml = (l) => {
+      const b = isAll ? binById.get(l.bin_id) : null;
       const url = l.part_num ? refdata.partImg(l.part_num, l.color_id, null) : null;
-      const inStore = ctx.bins.find((x) => x.id === l.bin_id)?.type === 'storage';
+      const inStore = binById.get(l.bin_id)?.type === 'storage';
       const wants = inStore ? wantedFor(l) : [];
       const canMove = wants.length || (!inStore && l.part_num && b?.type !== 'storage' && (isAll ? b?.type === 'active' : isActive));
       return `
@@ -482,7 +484,29 @@ export async function renderBin(id, keepMode = false) {
         </button>
         ${canMove ? `<div class="moverow"><button type="button" class="btn small${wants.length ? ' primary' : ''}" data-move="${esc(l.id)}">${wants.length ? `Move to Bin ${wants[0].bin.number}…` : 'Move…'}</button></div>` : ''}
       </li>`;
-    }).join('')}</ul>`;
+    };
+    // A big list (16,000 bricks in All bricks) is drawn a page at a time: the next page loads as you scroll
+    // to the end, or when you tap the button, so the page stays quick and the keyboard doesn't stall.
+    pager?.disconnect();
+    const PAGE = 60;
+    if (isActive || shown.length <= PAGE * 2) {
+      listEl.innerHTML = `<ul class="parts">${shown.map(lineHtml).join('')}</ul>`;
+    } else {
+      listEl.innerHTML = '<ul class="parts"></ul><div class="moreRow"><button type="button" class="btn" id="moreBtn"></button></div>';
+      const ul = listEl.querySelector('ul'); const more = listEl.querySelector('#moreBtn'); let n = 0;
+      const next = () => {
+        const end = Math.min(n + PAGE, shown.length);
+        ul.insertAdjacentHTML('beforeend', shown.slice(n, end).map(lineHtml).join(''));
+        n = end;
+        if (n >= shown.length) { more.parentElement.remove(); pager?.disconnect(); } else more.textContent = `Show more · ${fmt(shown.length - n)} left`;
+      };
+      more.addEventListener('click', next);
+      if ('IntersectionObserver' in window) {
+        pager = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting) && more.isConnected) next(); }, { rootMargin: '600px' });
+        pager.observe(more);
+      }
+      next();
+    }
     if (isActive) groupByCategory(shown.map((l) => catOfPart.get(l.part_num) || 'Other'));
   };
   drawChips();
@@ -517,7 +541,8 @@ export async function renderBin(id, keepMode = false) {
     if (!e.target.closest('#bulkMove')) return;
     await withUndo('the move', () => bulkMoveDialog(bulkShown, ctx, bin));
   });
-  $('#filter').addEventListener('input', (e) => draw(e.target.value));
+  let typing = 0;
+  $('#filter').addEventListener('input', (e) => { clearTimeout(typing); const v = e.target.value; typing = setTimeout(() => draw(v), lines.length > 1500 ? 250 : 0); });
   view.querySelector('.segmented')?.addEventListener('click', (e) => {
     const m = e.target.closest('[data-mode]');
     if (!m) return;

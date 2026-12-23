@@ -73,11 +73,30 @@ export async function loadColorState() {
   recent = ((await db.getSetting('recentColors')) || []).slice(0, MAX_RECENT);
 }
 
+// A part no active set asks for, but another mould of the same piece is still needed (1927 hollow clip vs 73983
+// solid clip). Only pointed out: the app never treats them as the same.
+function similarNeeded(pn) {
+  const me = refdata.ref.byNum?.get(String(pn).toLowerCase());
+  if (me === undefined) return null;
+  const key = refdata.looseKey(refdata.ref.parts[me][1]);
+  if (!key) return null;
+  for (const [other, entries] of info.neededBy) {
+    if (other === pn) continue;
+    const oi = refdata.ref.byNum.get(String(other).toLowerCase());
+    if (oi === undefined || refdata.looseKey(refdata.ref.parts[oi][1]) !== key) continue;
+    const bins = [...new Set(entries.filter((e) => e.rem > 0).map((e) => e.bin.number))].sort((a, b) => a - b);
+    if (bins.length) return { pn: other, bins };
+  }
+  return null;
+}
+
 export function partTag(pn) {
   const entries = info.neededBy.get(pn) || [];
   const open = [...new Set(entries.filter((e) => e.rem > 0).map((e) => e.bin.number))].sort((a, b) => a - b);
   if (open.length) return ` <span class="tag ok">needed: ${open.map((n) => `Bin ${n}`).join(', ')}</span>`;
   if (entries.length) return ' <span class="tag ok">active set has all it needs</span>';
+  const alike = similarNeeded(pn);
+  if (alike) return ` <span class="tag">looks like ${esc(alike.pn)}, needed: ${alike.bins.map((n) => `Bin ${n}`).join(', ')}</span>`;
   return info.yours.has(pn) ? ' <span class="tag ok">in your sets</span>' : '';
 }
 

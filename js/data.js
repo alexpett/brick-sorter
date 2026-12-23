@@ -191,3 +191,9 @@ export function colourFamily(c) {
 export function coloursInFamily(family) {
   return ref.colors.filter((c) => c.id >= 0 && c.id < 9999 && colourFamily(c) === family);
 }
+
+// A name with the mould-specific details taken out ("[Complete Assembly]", "Hollow Clip", "Solid Pin"), so two
+// moulds of the same piece look alike. Used only to point out possible matches; the app never acts on it.
+export const looseKey = (name) => String(name || '').toLowerCase()
+  .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\b(hollow|solid)\s+(clip|pin|stud|studs)\b/g, ' ')
+  .replace(/[^a-z0-9]+/g, ' ').trim();

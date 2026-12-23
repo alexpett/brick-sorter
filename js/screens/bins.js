@@ -254,11 +254,13 @@ export async function renderBin(id, keepMode = false) {
     const accKey = (name) => String(name || '').toLowerCase().replace(/[\[(].*$/, '').split(/\s+/).filter(Boolean).slice(0, 3).join(' ');
     const byPart = new Map();
     const byAcc = new Map();
+    const byLoose = new Map(); // same piece, different mould (hollow / solid clip, assemblies)
     for (const list of stock.values()) {
       for (const x of list) {
         if (!byPart.has(x.line.part_num)) byPart.set(x.line.part_num, []);
         byPart.get(x.line.part_num).push(x);
         if (x.line.cat_id === 27) { const k = accKey(x.line.name); if (!byAcc.has(k)) byAcc.set(k, []); byAcc.get(k).push(x); }
+        const lk = refdata.looseKey(x.line.name); if (lk) { if (!byLoose.has(lk)) byLoose.set(lk, []); byLoose.get(lk).push(x); }
       }
     }
     for (const m of missing) {
@@ -267,7 +269,8 @@ export async function renderBin(id, keepMode = false) {
       if (!m.avail) {
         const otherColour = (byPart.get(m.part_num) || []).filter((x) => x.line.color_id !== m.color_id);
         const similar = m.cat_id === 27 ? (byAcc.get(accKey(m.name)) || []).filter((x) => x.line.part_num !== m.part_num) : [];
-        m.near = [...otherColour.map((x) => ({ x, why: 'other colour' })), ...similar.map((x) => ({ x, why: 'other part number' }))].slice(0, 3);
+        const moulds = (byLoose.get(refdata.looseKey(m.name)) || []).filter((x) => x.line.part_num !== m.part_num && x.line.color_id === m.color_id && !similar.includes(x));
+        m.near = [...otherColour.map((x) => ({ x, why: 'other colour' })), ...similar.map((x) => ({ x, why: 'other part number' })), ...moulds.map((x) => ({ x, why: 'other part number' }))].slice(0, 3);
       }
     }
   }

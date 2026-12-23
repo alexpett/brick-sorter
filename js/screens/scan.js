@@ -5,12 +5,15 @@ import * as recog from '../recog.js';
 import * as rb from '../rebrickable.js';
 import * as db from '../db.js';
 import { view, esc, toast, openDialog, setTitle } from '../ui.js';
+import { createTaker } from './take.js';
 import { createSorter, hideUndo, info, refreshInfo, loadColorState, partTag, thumb } from './sorter.js';
 
 let stream = null;
 let root = null;
 let busy = false;
 let sorter = null;
+let taker = null;
+let takeMode = false; // Log tab: false = add bricks to the inventory, true = take them out
 let lastItems = [];
 let results = []; // typed-search results
 let query = '';
@@ -36,6 +39,11 @@ export async function renderScan() {
   await loadColorState();
   view.innerHTML = `
     <div id="scanRoot">
+      <div class="modebar" role="group" aria-label="What are you doing?">
+        <span class="modelabel" id="modeAdd">Add</span>
+        <button type="button" class="switch" id="modeSwitch" role="switch" aria-checked="false" aria-label="Take bricks out of storage instead of adding"><span class="knob"></span></button>
+        <span class="modelabel" id="modeTake">Take</span>
+      </div>
       <section class="panel scan">
         <div class="viewer" id="viewer">
           <video id="cam" playsinline muted autoplay></video>
@@ -51,6 +59,7 @@ export async function renderScan() {
       </section>
       <section class="panel" id="matches"></section>
       <section class="panel" id="sorterBox" hidden></section>
+      <section class="panel" id="takeBox" hidden></section>
     </div>`;
   root = view.querySelector('#scanRoot');
   sorter = createSorter($r('#sorterBox'), {
@@ -58,10 +67,16 @@ export async function renderScan() {
     onUndo: () => { root.classList.add('compact'); $r('#matches').hidden = true; },
     onChangePart: () => { root.classList.remove('compact'); $r('#matches').hidden = false; },
   });
+  takeMode = false;
+  taker = createTaker($r('#takeBox'), {
+    onDone: () => showLive(true),
+    onChangePart: () => { taker.clear(); root.classList.remove('compact'); $r('#matches').hidden = false; },
+  });
   root.addEventListener('click', onClick);
   root.addEventListener('input', (e) => { if (e.target.id === 'q') { query = e.target.value; drawResults(); } });
   $r('#filePick').addEventListener('change', onFile);
   query = '';
+  drawMode();
   showLive();
 }
 
@@ -91,6 +106,7 @@ async function startCamera() {
 function showLive(keepSearch = false) {
   if (!root?.isConnected) return;
   sorter?.clear();
+  taker?.clear();
   root.classList.remove('compact');
   $r('#still').hidden = true;
   $r('#cam').hidden = false;
@@ -134,9 +150,19 @@ function drawResults() {
     </button></li>`).join('')}</ul>`;
 }
 
+function drawMode() {
+  const sw = $r('#modeSwitch');
+  sw.setAttribute('aria-checked', String(takeMode));
+  $r('#modeAdd').classList.toggle('on', !takeMode);
+  $r('#modeTake').classList.toggle('on', takeMode);
+  root.classList.toggle('taking', takeMode);
+}
+
 async function select(part) {
   root.classList.add('compact');
   $r('#matches').hidden = true;
+  if (takeMode && !part.unrec) { await refreshInfo(); taker.setPart(part); window.scrollTo(0, 0); return; }
+  if (takeMode) { root.classList.remove('compact'); $r('#matches').hidden = false; toast('An unidentified brick can’t be looked up. Find its part first.'); return; }
   await sorter.setPart(part);
   window.scrollTo(0, 0); // keep the photo in view above the sorting panel
 }
@@ -158,6 +184,11 @@ async function typeFilterDialog() {
 }
 
 async function onClick(e) {
+  if (e.target.closest('#modeSwitch, #modeAdd, #modeTake')) {
+    const want = e.target.closest('#modeSwitch') ? !takeMode : !!e.target.closest('#modeTake');
+    if (want !== takeMode) { takeMode = want; sorter.clear(); taker.clear(); root.classList.remove('compact'); $r('#matches').hidden = false; drawMode(); drawSearch(); }
+    return;
+  }
   if (e.target.closest('#logFilter')) { await typeFilterDialog(); return; }
   if (e.target.closest('#logFilterClear')) { typeFilter = null; drawSearch(); return; }
   if (e.target.closest('#descBtn')) {

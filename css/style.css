@@ -753,3 +753,23 @@ a.btn.primary { color: var(--accent-ink); }
 .famrow { margin-bottom: 8px; }
 
 .moreRow { text-align: center; padding: 12px 0 24px; }
+
+/* Log tab: add / take switch and the take panel */
+.modebar { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0 0 10px; }
+.modelabel { font-weight: 700; color: var(--muted); cursor: pointer; }
+.modelabel.on { color: var(--text); }
+.switch { position: relative; width: 56px; height: 32px; border-radius: 16px; border: 1px solid var(--border); background: var(--neutral, #777); padding: 0; cursor: pointer; }
+.switch .knob { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.switch[aria-checked="true"] .knob { transform: translateX(24px); }
+#scanRoot.compact .modebar { display: none; }
+.takehead { margin: 14px 0 6px; font-size: .85rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.takerow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); list-style: none; }
+.takerow.on { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.takectl { display: flex; align-items: center; gap: 8px; flex: none; }
+#takeGo { margin-top: 14px; }
+#scanRoot.taking #unrec { display: none; }
+.taker .pinfo { min-width: 0; flex: 1; }
+.taker .pname, .taker .pmeta { display: block; }
+.taker .selpart .pmeta { margin-top: 2px; }
+.takerow .pmeta { margin-top: 2px; }

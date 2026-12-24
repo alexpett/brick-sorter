@@ -102,3 +102,32 @@ export async function ask({ title, body, ok = 'OK', cancel = 'Cancel', danger = 
     </div>`);
   return result === 'ok';
 }
+
+// ---------- tap a picture to see it larger ----------
+// Any part or set picture (.thumb / .setimg) opens bigger; the little X, a tap anywhere, or Escape closes it.
+function openLightbox(img) {
+  let box = document.getElementById('lightbox');
+  if (!box) {
+    box = document.createElement('dialog');
+    box.id = 'lightbox';
+    box.setAttribute('aria-label', 'Larger picture');
+    box.addEventListener('click', () => box.close());
+    document.body.appendChild(box);
+  }
+  const holder = img.closest('li, button, .takehero, .selpart, .reqtile, .nearitem, .card, .panel');
+  const name = holder?.querySelector('.pname, .cardname, .setname, h2, h3')?.textContent.trim() || '';
+  box.innerHTML = `<figure class="lbfig">
+      <button type="button" class="lbclose" aria-label="Close picture"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <img src="${esc(img.currentSrc || img.src)}" alt="${esc(name)}">
+      ${name ? `<figcaption>${esc(name)}</figcaption>` : ''}
+    </figure>`;
+  box.querySelector('img').addEventListener('error', () => box.close());
+  box.showModal();
+}
+document.addEventListener('click', (e) => {
+  const img = e.target.closest?.('.thumb img, .setimg img');
+  if (!img || !(img.currentSrc || img.src)) return;
+  e.preventDefault();
+  e.stopPropagation(); // the tap is for the picture, not for the row or button it sits in
+  openLightbox(img);
+}, true);

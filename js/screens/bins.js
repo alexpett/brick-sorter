@@ -617,7 +617,7 @@ export async function renderBin(id, keepMode = false) {
         if (v?.startsWith('flag-')) { const k = v.slice(5); if (flagFilter.has(k)) flagFilter.delete(k); else flagFilter.add(k); continue; }
         if (v !== 'colour') break;
         const only = new Map([...chipMap].map(([cid, x]) => [cid, x.n]));
-        const r = await pickColor(colorFilter, { only, clearLabel: 'Show all colours', title: 'Colour Wall · this bin' });
+        const r = await pickColor(colorFilter, { only, swatch: true, clearLabel: 'Show all colours', title: 'Colour Wall · this bin' });
         if (r === null) continue;
         colorFilter = r === 'clear' ? null : r;
         break;
@@ -1008,7 +1008,7 @@ async function colourRuleDialog(bin, ctx, lines, { draft = false } = {}) {
       continue;
     }
     if (value === 'add') {
-      const r = await pickColor(null, { multi: sel, title: mode === 'exclude' ? 'Colour Wall · colours to leave out' : 'Colour Wall · colours for this bin' });
+      const r = await pickColor(null, { multi: sel, swatch: true, title: mode === 'exclude' ? 'Colour Wall · colours to leave out' : 'Colour Wall · colours for this bin' });
       if (Array.isArray(r)) sel = r;
       continue;
     }

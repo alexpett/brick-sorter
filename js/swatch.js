@@ -35,7 +35,8 @@ export async function swatchOpensFirst() {
 //  attr     - the data attribute that carries the colour id (or the cell number when editing)
 //  current  - colour id to outline
 //  byCell   - give each button its position instead of its colour (the editor)
-export function swatchGrid(cells, { current = null, byCell = false } = {}) {
+// current: the one highlighted colour; marked: a Set of highlighted colours; only: a Map of colours that can be chosen (others are dimmed).
+export function swatchGrid(cells, { current = null, byCell = false, marked = null, only = null } = {}) {
   return `<div class="swgrid" role="group" aria-label="Colour swatch">${cells.map((id, i) => {
     const c = id === null ? null : refdata.ref.colorById.get(id);
     if (!c) {
@@ -43,9 +44,10 @@ export function swatchGrid(cells, { current = null, byCell = false } = {}) {
         ? `<button type="submit" class="swcell empty" name="cell" value="${i}" aria-label="Empty square, tap to set a colour" formnovalidate><span class="swstud"></span></button>`
         : '<span class="swcell empty" aria-hidden="true"><span class="swstud"></span></span>';
     }
-    const pressed = current === c.id;
+    const pressed = marked ? marked.has(c.id) : current === c.id;
+    const off = only && !only.has(c.id);
     return byCell
       ? `<button type="submit" class="swcell${c.is_trans ? ' trans' : ''}" name="cell" value="${i}" style="--c:#${esc(c.rgb)}" aria-label="${esc(c.name)}" formnovalidate><span class="swstud"></span></button>`
-      : `<button type="button" class="swcell${c.is_trans ? ' trans' : ''}" data-swcolor="${c.id}" style="--c:#${esc(c.rgb)}" aria-label="${esc(c.name)}" aria-pressed="${pressed}"><span class="swstud"></span></button>`;
+      : `<button type="button" class="swcell${c.is_trans ? ' trans' : ''}${off ? ' off' : ''}" data-swcolor="${c.id}" style="--c:#${esc(c.rgb)}" aria-label="${esc(c.name)}" aria-pressed="${pressed}"><span class="swstud"></span></button>`;
   }).join('')}</div>`;
 }

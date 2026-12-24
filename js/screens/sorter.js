@@ -136,12 +136,14 @@ async function chooseColor(id) {
 //  multi     - an array of colour ids already chosen: tapping toggles, Done returns the whole list
 //  clearLabel- adds a button that resolves 'clear' (e.g. "Show all colours")
 // Resolves a colour id, an array (multi), 'clear', or null if cancelled.
-export function pickColor(current = colorId, { allOnly = false, only = null, multi = null, clearLabel = '', title = 'Colour Wall', swatch = false } = {}) {
-  swatch = swatch && !allOnly && !only && !multi; // the Swatch is for logging a brick, nothing else
+export async function pickColor(current = colorId, { allOnly = false, only = null, multi = null, clearLabel = '', title = 'Colour Wall', swatch = false } = {}) {
+  swatch = swatch && !allOnly; // your Swatch is offered wherever you choose colours (filters and colour rules included)
+  if (swatch && !(info.swatch && info.swatch.length)) info.swatch = await swatchLib.getSwatch();
   allOnly = allOnly || !!only || !!multi;
   return new Promise((resolve) => {
     const d = $('#dlg');
     let tab = allOnly ? 'all' : swatch && info.swatchFirst ? 'swatch' : recent.length ? 'recent' : 'yours';
+    let backTab = allOnly ? 'all' : 'recent'; // where the Swatch button returns to
     let filter = '';
     let open = null; // the one group that is expanded (the current colour’s, if there is one)
     const cur0 = Number.isInteger(current) ? refdata.ref.colorById.get(current) : null;
@@ -170,7 +172,7 @@ export function pickColor(current = colorId, { allOnly = false, only = null, mul
       if (sb) sb.setAttribute('aria-pressed', String(tab === 'swatch'));
       d.querySelector('#cfilter').hidden = tab === 'recent' || tab === 'swatch';
       if (tab === 'swatch') {
-        d.querySelector('#cgrid').innerHTML = `${swatchLib.swatchGrid(info.swatch, { current })}<p class="swname" id="swName" aria-live="polite">Press and hold a square to see its colour name.</p>`;
+        d.querySelector('#cgrid').innerHTML = `${swatchLib.swatchGrid(info.swatch, { current: multi ? null : current, marked: multi ? picked : null, only })}<p class="swname" id="swName" aria-live="polite">Press and hold a square to see its colour name.</p>`;
         return;
       }
       const needle = filter.trim().toLowerCase();
@@ -215,8 +217,14 @@ export function pickColor(current = colorId, { allOnly = false, only = null, mul
     d.oncontextmenu = (e) => { if (e.target.closest('.swcell')) e.preventDefault(); };
     d.onclick = (e) => {
       const sw = e.target.closest('[data-swcolor]');
-      if (sw) { if (held) { held = false; return; } d.close(sw.dataset.swcolor); return; }
-      if (e.target.closest('#swatchBtn')) { tab = 'swatch'; filter = ''; draw(); return; }
+      if (sw) {
+        if (held) { held = false; return; }
+        const id = Number(sw.dataset.swcolor);
+        if (only && !only.has(id)) { const n = d.querySelector('#swName'); if (n) n.textContent = `${colorOf(id)?.name || 'That colour'}: none here.`; return; }
+        if (multi) { if (picked.has(id)) picked.delete(id); else picked.add(id); draw(); return; }
+        d.close(sw.dataset.swcolor); return;
+      }
+      if (e.target.closest('#swatchBtn')) { if (tab === 'swatch') tab = backTab; else { backTab = tab; tab = 'swatch'; } filter = ''; draw(); return; }
       const t = e.target.closest('[data-tab],[data-color],[data-group]');
       if (!t) return;
       if (t.dataset.group) {

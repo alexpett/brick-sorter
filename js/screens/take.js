@@ -122,7 +122,7 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
     if (e.target.closest('#takeColourClear')) { st.colour = null; st.take = new Map(); draw(); return; }
     if (e.target.closest('#takeColour')) {
       const only = new Map([...st.colours].map(([cid, c]) => [cid, c.n]));
-      const r = await pickColor(st.colour, { only, clearLabel: 'Show all colours', title: 'Colour Wall · in storage' });
+      const r = await pickColor(st.colour, { only, swatch: true, clearLabel: 'Show all colours', title: 'Colour Wall · in storage' });
       if (r === null) return;
       st.colour = r === 'clear' ? null : r; st.take = new Map(); draw();
       return;

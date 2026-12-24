@@ -822,3 +822,5 @@ a.btn.primary { color: var(--accent-ink); }
 .nearbtns .btn { flex: 1 1 0; min-width: 0; }
 
 .nearitem .dlgstepper { margin: 10px 0 8px auto; width: fit-content; }
+
+.swcell.off { opacity: .25; }

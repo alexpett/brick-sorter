@@ -244,11 +244,15 @@ const keyTokens = (name) => new Set(tokens(name).filter((w) => !STOP.has(w)));
 export const dimsOf = (name) => (normText(name).match(DIMS) || []).map((d) => d.split(' x ').map(Number).sort((a, b) => a - b).join('x')).sort();
 // Share of the shorter name's words that the other name has too (0 to 1), and 0 when the names are too different in length.
 export function nameSimilarity(a, b) {
+  // Names that start the same way for most of their length ("Support Round 2 x 2 x 2 Stand with ..." then a different ending).
+  const ta = tokens(a), tb = tokens(b);
+  let lead = 0; while (lead < ta.length && lead < tb.length && ta[lead] === tb[lead]) lead++;
+  const prefix = lead >= 4 ? lead / Math.min(ta.length, tb.length) : 0;
   const A = keyTokens(a), B = keyTokens(b);
-  if (!A.size || !B.size) return 0;
+  if (!A.size || !B.size) return prefix >= 0.7 ? prefix : 0;
   let shared = 0; for (const w of A) if (B.has(w)) shared++;
-  if (shared / Math.max(A.size, B.size) < 0.5) return 0; // one name is much longer: probably a different brick
-  return shared / Math.min(A.size, B.size);
+  const words = shared / Math.max(A.size, B.size) < 0.5 ? 0 : shared / Math.min(A.size, B.size);
+  return Math.max(words, prefix >= 0.7 ? prefix : 0);
 }
 // Sizes must agree when either name has one; names with no size at all (bushes, pins) can still be compared.
 export const sameDims = (a, b) => dimsOf(a).join('|') === dimsOf(b).join('|');

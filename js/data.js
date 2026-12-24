@@ -249,10 +249,10 @@ export function nameSimilarity(a, b) {
   let lead = 0; while (lead < ta.length && lead < tb.length && ta[lead] === tb[lead]) lead++;
   const prefix = lead >= 4 ? lead / Math.min(ta.length, tb.length) : 0;
   const A = keyTokens(a), B = keyTokens(b);
-  if (!A.size || !B.size) return prefix >= 0.7 ? prefix : 0;
+  if (!A.size || !B.size) return prefix >= 0.6 ? Math.max(prefix, 0.7) : 0;
   let shared = 0; for (const w of A) if (B.has(w)) shared++;
   const words = shared / Math.max(A.size, B.size) < 0.5 ? 0 : shared / Math.min(A.size, B.size);
-  return Math.max(words, prefix >= 0.7 ? prefix : 0);
+  return Math.max(words, prefix >= 0.6 ? Math.max(prefix, 0.7) : 0);
 }
 // Sizes must agree when either name has one; names with no size at all (bushes, pins) can still be compared.
 export const sameDims = (a, b) => dimsOf(a).join('|') === dimsOf(b).join('|');

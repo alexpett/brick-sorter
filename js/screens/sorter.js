@@ -139,11 +139,12 @@ async function chooseColor(id) {
 export async function pickColor(current = colorId, { allOnly = false, only = null, multi = null, clearLabel = '', title = 'Colour Wall', swatch = false } = {}) {
   swatch = swatch && !allOnly; // your Swatch is offered wherever you choose colours (filters and colour rules included)
   if (swatch && !(info.swatch && info.swatch.length)) info.swatch = await swatchLib.getSwatch();
+  const swatchFirst = swatch ? await swatchLib.swatchOpensFirst() : false; // the Settings choice applies wherever the Swatch is offered
   allOnly = allOnly || !!only || !!multi;
   return new Promise((resolve) => {
     const d = $('#dlg');
-    let tab = allOnly ? 'all' : swatch && info.swatchFirst ? 'swatch' : recent.length ? 'recent' : 'yours';
-    let backTab = allOnly ? 'all' : 'recent'; // where the Swatch button returns to
+    let tab = swatch && swatchFirst ? 'swatch' : allOnly ? 'all' : recent.length ? 'recent' : 'yours';
+    let backTab = allOnly ? 'all' : recent.length ? 'recent' : 'yours'; // where the Swatch button returns to
     let filter = '';
     let open = null; // the one group that is expanded (the current colour’s, if there is one)
     const cur0 = Number.isInteger(current) ? refdata.ref.colorById.get(current) : null;

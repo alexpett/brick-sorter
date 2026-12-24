@@ -743,9 +743,7 @@ a.btn.primary { color: var(--accent-ink); }
 
 /* possible match in storage */
 .infobtn { width: 44px; height: 44px; margin: -8px 0 -8px -4px; color: var(--warn); border-color: transparent; vertical-align: middle; }
-.nearlist li { display: flex; align-items: center; gap: 8px; }
 
-.nearbtns { display: flex; flex-direction: column; gap: 6px; margin-left: auto; }
 
 /* colour rule: exclude mode and families */
 .paldots.excl .swatch { position: relative; opacity: .6; }
@@ -807,3 +805,18 @@ a.btn.primary { color: var(--accent-ink); }
 .takehero .editbtn { position: static; }
 .nearwhy { display: block; margin-top: 4px; }
 .nearwhy em { font-style: normal; font-weight: 600; color: var(--text); }
+
+/* near-match dialog */
+.neartitle { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.neartitle h2 { margin-right: 4px; }
+.nearhelp { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 4px 12px; margin: 0 0 12px; }
+.nearhelp p { margin: 8px 0; font-size: .9rem; color: var(--muted); }
+.nearlist { padding: 0; }
+.nearitem { list-style: none; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.neartop { display: flex; gap: 12px; align-items: flex-start; }
+.neartop .thumb { flex: none; width: 64px; height: 64px; }
+.neartop .pinfo { flex: 1; min-width: 0; }
+.neartop .pname, .neartop .pmeta { display: block; }
+.neardiff { margin-top: 6px; }
+.nearbtns { display: flex; gap: 8px; margin-top: 10px; }
+.nearbtns .btn { flex: 1 1 0; min-width: 0; }

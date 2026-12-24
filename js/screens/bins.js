@@ -182,17 +182,41 @@ async function nearMatchDialog(row) {
     if (!d.onlyA.length && !d.onlyB.length) return '';
     return `<span class="pmeta nearwhy">Set has: <em>${esc(d.onlyA.join(' ') || 'nothing different')}</em><br>You have: <em>${esc(d.onlyB.join(' ') || 'nothing different')}</em></span>`;
   };
-  const items = row.near.map((n, i) => `<li><span class="pinfo"><span class="pname">${esc(n.x.line.name || n.x.line.part_num)}</span>${diffHtml(n)}${n.known ? '<span class="pmeta nearwhy">You have treated these two as a match before.</span>' : ''}
-      <span class="pmeta"><span class="swatch${n.x.line.is_trans ? ' trans' : ''}" style="--c:#${esc(safeRgb(n.x.line.rgb))}"></span> ${esc(n.x.line.color_name)} · ${esc(n.x.line.part_num)} · ${fmt(n.x.line.qty)} in <strong>${esc(n.x.bin.label)}</strong><br><em>${esc(n.why)}</em></span></span>
-      <span class="nearbtns"><button class="btn small lozenge primary" value="match:${i}" formnovalidate>Treat as a match</button><button class="btn small lozenge" value="bin:${esc(n.x.bin.id)}" formnovalidate>Open ${esc(n.x.bin.label)}</button></span></li>`).join('');
-  const reasons = [...new Set(row.near.map((n) => n.why))].map((w) => `<p class="hint">${esc(why[w])}</p>`).join('');
-  const v = await openDialog(`
-    <h2>Possible match in storage</h2>
+  const items = row.near.map((n, i) => {
+    const l = n.x.line;
+    const url = l.part_num ? refdata.partImg(l.part_num, l.color_id, null) : null;
+    return `<li class="nearitem">
+      <div class="neartop">
+        <span class="thumb">${url ? `<img src="${esc(url)}" alt="" loading="lazy">` : ''}</span>
+        <span class="pinfo">
+          <span class="pname">${esc(l.name || l.part_num)}</span>
+          <span class="pmeta"><span class="swatch${l.is_trans ? ' trans' : ''}" style="--c:#${esc(safeRgb(l.rgb))}"></span> ${esc(l.color_name)} · ${esc(l.part_num)} · ${fmt(l.qty)} in <strong>${esc(n.x.bin.label || `Bin ${n.x.bin.number}`)}</strong></span>
+          <span class="pmeta nearwhy"><em>${n.known ? 'Treated as a match before' : n.why === 'other colour' ? 'Other colour' : n.why === 'similar name' ? 'Similar name' : 'Other part number'}</em></span>
+        </span>
+      </div>
+      ${diffHtml(n) ? `<div class="neardiff">${diffHtml(n)}</div>` : ''}
+      <div class="nearbtns"><button class="btn small lozenge" value="bin:${esc(n.x.bin.id)}" formnovalidate>Open bin</button><button class="btn small lozenge primary" value="match:${i}" formnovalidate>Treat as a match</button></div>
+    </li>`;
+  }).join('');
+  const reasons = [...new Set(row.near.map((n) => n.why))].map((w) => `<p>${esc(why[w])}</p>`).join('');
+  const infoIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="0.6" fill="currentColor"/></svg>';
+  const pending = openDialog(`
+    <div class="neartitle"><h2>Possible match in storage</h2><button type="button" class="iconbtn infobtn" id="nearInfo" aria-label="What does this mean?" aria-expanded="false">${infoIcon}</button></div>
+    <div class="nearhelp" id="nearHelp" hidden>
+      ${reasons}
+      <p>Nothing is changed unless you choose. <strong>Treat as a match</strong> takes the stored brick out of storage and puts it in this set’s bin as ${esc(row.color_name)} ${esc(row.part_num)}. You can undo it straight afterwards.</p>
+    </div>
     <p>The set needs <strong>${esc(row.color_name)} ${esc(row.name)}</strong> (${esc(row.part_num)}). That isn’t in storage, but something close is:</p>
     <ul class="parts nearlist">${items}</ul>
-    ${reasons}
-    <p class="hint">Nothing is changed unless you choose. <strong>Treat as a match</strong> takes the stored brick out of storage and puts it in this set’s bin as ${esc(row.color_name)} ${esc(row.part_num)}. You can undo it straight afterwards.</p>
     <div class="row"><button class="btn primary" value="ok">Close</button></div>`);
+  const d = document.getElementById('dlg');
+  const toggle = (e) => {
+    const b = e.target.closest('#nearInfo'); if (!b) return;
+    const h = d.querySelector('#nearHelp'); h.hidden = !h.hidden; b.setAttribute('aria-expanded', String(!h.hidden));
+  };
+  d.addEventListener('click', toggle);
+  const v = await pending;
+  d.removeEventListener('click', toggle);
   if (typeof v === 'string' && v.startsWith('bin:')) location.hash = `#/bin/${v.slice(4)}`;
   if (typeof v === 'string' && v.startsWith('match:')) return row.near[Number(v.slice(6))] || null;
   return null;
@@ -291,7 +315,8 @@ export async function renderBin(id, keepMode = false) {
           .filter((x) => !have.has(x) && x.line.part_num !== m.part_num && refdata.sameDims(m.name, x.line.name))
           .map((x) => ({ x, score: refdata.nameSimilarity(m.name, x.line.name) })).filter((c) => c.score >= 0.7)
           .sort((a, b) => b.score - a.score);
-        m.near = [...known.map((x) => ({ x, why: 'other part number', known: true })), ...otherColour.map((x) => ({ x, why: 'other colour' })), ...similar.map((x) => ({ x, why: 'other part number' })), ...moulds.map((x) => ({ x, why: 'other part number' })), ...fuzzy.map((c) => ({ x: c.x, why: 'similar name' }))].slice(0, 3);
+        // Same colour first (those are the likeliest), then the same part in another colour.
+        m.near = [...known.map((x) => ({ x, why: 'other part number', known: true })), ...similar.map((x) => ({ x, why: 'other part number' })), ...moulds.map((x) => ({ x, why: 'other part number' })), ...fuzzy.map((c) => ({ x: c.x, why: 'similar name' })), ...otherColour.map((x) => ({ x, why: 'other colour' }))].slice(0, 3);
       }
     }
   }

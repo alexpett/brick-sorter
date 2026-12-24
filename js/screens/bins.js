@@ -661,7 +661,11 @@ export async function renderBin(id, keepMode = false) {
     const btn = e.target.closest('[data-line]');
     if (!btn) return;
     const line = lines.find((l) => l.id === btn.dataset.line);
-    if (line) await withUndo('the change', () => editLine(line, ctx));
+    if (!line) return;
+    if (!line.part_num) { await withUndo('the change', () => editLine(line, ctx)); return; }
+    tookIntoSet = false;
+    const done = await withUndo('the change', () => takeLine(line, ctx, wm));
+    if (done && tookIntoSet) await celebrate();
   });
 
   $('#binColor')?.addEventListener('click', async () => { await binColourDialog(bin); await renderBin(id, true); });
@@ -1030,6 +1034,64 @@ async function moveLineDialog(line, ctx, wm) {
 }
 
 // ---------- Edit one line ----------
+
+let tookIntoSet = false; // the last take dialog moved bricks into a set bin
+
+// Tapping a brick on the Store page: the quickest thing is taking some of it out. Everything else
+// (colour, bin, flags, note, remove) is behind the pencil.
+async function takeLine(line, ctx, wm) {
+  const color = refdata.ref.colorById.get(line.color_id);
+  const rgb = color ? color.rgb : line.rgb;
+  const home = ctx.bins.find((b) => b.id === line.bin_id);
+  const wants = home?.type === 'storage' ? (wm.get(`${line.part_num}|${line.color_id}`) || []) : [];
+  const url = refdata.partImg(line.part_num, line.color_id, null);
+  const pencil = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+  const html = `
+    <div class="takehero">
+      <span class="thumb">${url ? `<img src="${esc(url)}" alt="" loading="lazy">` : ''}</span>
+      <span class="pinfo">
+        <span class="pname">${esc(line.name)}</span>
+        <span class="pmeta">${esc(line.part_num)}</span>
+        <span class="pmeta"><span class="swatch${/^Trans/i.test(line.color_name) ? ' trans' : ''}" style="--c:#${esc(safeRgb(rgb))}"></span>${esc(line.color_name)} · ${esc(bins.binLabel(home || {}, ctx.setsByNum) || '')} · ${fmt(line.qty)} ${line.qty === 1 ? 'brick' : 'bricks'}</span>
+      </span>
+      <button type="submit" value="edit" formnovalidate class="iconbtn" aria-label="Edit this brick">${pencil}</button>
+    </div>
+    ${stepperHtml({ id: 'tq', name: 'qty', value: 1, min: 1, max: line.qty })}
+    ${wants.length ? `<h3 class="takehead">Required</h3><div class="reqlist">${wants.map((w) => {
+      const set = ctx.setsByNum.get(w.bin.set_num);
+      return `<button type="submit" value="req:${esc(w.bin.id)}" formnovalidate class="reqtile">
+        <span class="thumb">${set?.img ? `<img src="${esc(set.img)}" alt="" loading="lazy">` : ''}</span>
+        <span class="pinfo"><span class="pname">Bin ${w.bin.number} · ${esc(set?.name || w.bin.set_num)}</span><span class="pmeta">needs ${fmt(w.rem)} more · tap to move bricks there</span></span>
+      </button>`; }).join('')}</div>` : ''}
+    <button type="submit" class="btn primary block" value="take" id="tkGo">Take 1</button>
+    <button type="submit" class="btn block" value="cancel" formnovalidate>Cancel</button>`;
+  const pending = openDialog(html, { data: true });
+  const d = document.getElementById('dlg');
+  const qtyNow = () => Math.max(1, Math.min(line.qty, Math.trunc(Number(d.querySelector('#tq')?.value)) || 1));
+  const label = () => { const n = qtyNow(); const b = d.querySelector('#tkGo'); if (b) b.textContent = n === line.qty ? `Take all ${fmt(n)}` : `Take ${fmt(n)}`; };
+  d.addEventListener('input', label);
+  label();
+  const { value, data } = await pending;
+  d.removeEventListener('input', label);
+  const n = Math.max(1, Math.min(line.qty, Math.trunc(Number(data.get('qty'))) || 1));
+  if (value === 'edit') return editLine(line, ctx);
+  const now = new Date().toISOString();
+  if (value === 'take') {
+    await db.put('inventory', n === line.qty ? { ...line, qty: 0, deleted: true, updated: now } : { ...line, qty: line.qty - n, updated: now });
+    toast(`Took ${fmt(n)} × ${line.name}${n === line.qty ? '.' : ` (${fmt(line.qty - n)} left).`}`);
+    return true;
+  }
+  if (value.startsWith('req:')) {
+    const w = wants.find((x) => x.bin.id === value.slice(4));
+    if (!w) return false;
+    const m = Math.min(n, w.rem);
+    try { await bins.moveLine(ctx, line, w.bin.id, m); } catch (e) { toast(e.message || 'Couldn’t move that.'); return false; }
+    tookIntoSet = true;
+    toast(`Moved ${fmt(m)} × ${line.name} to Bin ${w.bin.number}.`);
+    return true;
+  }
+  return false;
+}
 
 async function editLine(line, ctx, draft = {}) {
   const curColorId = draft.color ?? line.color_id;

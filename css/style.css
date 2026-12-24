@@ -791,3 +791,16 @@ a.btn.primary { color: var(--accent-ink); }
 .binhead { padding: 6px 0 0; border-bottom: 0; display: block; }
 .binhead .pickgroup { margin: 4px 0; }
 .takefilters { gap: 6px; } .takefilters .chip, .takefilters .btn { padding: 7px 11px; }
+
+/* Store: take dialog */
+.takehero { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.takehero .thumb { flex: none; width: 72px; height: 72px; }
+.takehero .pinfo { flex: 1; min-width: 0; }
+.takehero .pname, .takehero .pmeta { display: block; }
+.takehero .iconbtn { flex: none; }
+#dlg .dlgstepper { margin: 0 auto 14px; width: fit-content; }
+.reqlist { display: grid; gap: 8px; margin-bottom: 14px; }
+.reqtile { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; font: inherit; color: var(--text); text-align: left; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; cursor: pointer; }
+.reqtile .thumb { flex: none; width: 56px; height: 56px; }
+.reqtile .pinfo { min-width: 0; }
+.reqtile .pname, .reqtile .pmeta { display: block; }

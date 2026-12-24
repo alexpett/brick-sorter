@@ -798,9 +798,10 @@ a.btn.primary { color: var(--accent-ink); }
 .takehero .pinfo { flex: 1; min-width: 0; }
 .takehero .pname, .takehero .pmeta { display: block; }
 .takehero .iconbtn { flex: none; }
-#dlg .dlgstepper { margin: 0 auto 14px; width: fit-content; }
+#dlg .dlgstepper { margin: 0 0 14px auto; width: fit-content; }
 .reqlist { display: grid; gap: 8px; margin-bottom: 14px; }
 .reqtile { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; font: inherit; color: var(--text); text-align: left; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; cursor: pointer; }
 .reqtile .thumb { flex: none; width: 56px; height: 56px; }
 .reqtile .pinfo { min-width: 0; }
 .reqtile .pname, .reqtile .pmeta { display: block; }
+.takehero .editbtn { position: static; }

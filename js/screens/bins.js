@@ -1045,7 +1045,7 @@ async function takeLine(line, ctx, wm) {
   const home = ctx.bins.find((b) => b.id === line.bin_id);
   const wants = home?.type === 'storage' ? (wm.get(`${line.part_num}|${line.color_id}`) || []) : [];
   const url = refdata.partImg(line.part_num, line.color_id, null);
-  const pencil = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+  const pencil = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19z"/><path d="M14 7l3 3"/></svg>';
   const html = `
     <div class="takehero">
       <span class="thumb">${url ? `<img src="${esc(url)}" alt="" loading="lazy">` : ''}</span>
@@ -1054,7 +1054,7 @@ async function takeLine(line, ctx, wm) {
         <span class="pmeta">${esc(line.part_num)}</span>
         <span class="pmeta"><span class="swatch${/^Trans/i.test(line.color_name) ? ' trans' : ''}" style="--c:#${esc(safeRgb(rgb))}"></span>${esc(line.color_name)} · ${esc(bins.binLabel(home || {}, ctx.setsByNum) || '')} · ${fmt(line.qty)} ${line.qty === 1 ? 'brick' : 'bricks'}</span>
       </span>
-      <button type="submit" value="edit" formnovalidate class="iconbtn" aria-label="Edit this brick">${pencil}</button>
+      <button type="submit" value="edit" formnovalidate class="iconbtn editbtn" aria-label="Edit this brick">${pencil}</button>
     </div>
     ${stepperHtml({ id: 'tq', name: 'qty', value: 1, min: 1, max: line.qty })}
     ${wants.length ? `<h3 class="takehead">Required</h3><div class="reqlist">${wants.map((w) => {

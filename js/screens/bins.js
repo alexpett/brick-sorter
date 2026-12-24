@@ -195,7 +195,8 @@ async function nearMatchDialog(row) {
         </span>
       </div>
       ${diffHtml(n) ? `<div class="neardiff">${diffHtml(n)}</div>` : ''}
-      <div class="nearbtns"><button class="btn small lozenge" value="bin:${esc(n.x.bin.id)}" formnovalidate>Open bin</button><button class="btn small lozenge primary" value="match:${i}" formnovalidate>Treat as a match</button></div>
+      ${(() => { const max = Math.max(1, Math.min(row.rem, l.qty)); return `${stepperHtml({ id: `nq${i}`, name: `nq${i}`, value: max, min: 1, max })}`; })()}
+      <button class="btn primary block" value="match:${i}" formnovalidate>Take and treat as match</button>
     </li>`;
   }).join('');
   const reasons = [...new Set(row.near.map((n) => n.why))].map((w) => `<p>${esc(why[w])}</p>`).join('');
@@ -204,29 +205,33 @@ async function nearMatchDialog(row) {
     <div class="neartitle"><h2>Possible match in storage</h2><button type="button" class="iconbtn infobtn" id="nearInfo" aria-label="What does this mean?" aria-expanded="false">${infoIcon}</button></div>
     <div class="nearhelp" id="nearHelp" hidden>
       ${reasons}
-      <p>Nothing is changed unless you choose. <strong>Treat as a match</strong> takes the stored brick out of storage and puts it in this set’s bin as ${esc(row.color_name)} ${esc(row.part_num)}. You can undo it straight afterwards.</p>
+      <p>Nothing is changed unless you choose. <strong>Take and treat as match</strong> takes the number you choose out of storage and puts it in this set’s bin as ${esc(row.color_name)} ${esc(row.part_num)}. You can undo it straight afterwards.</p>
     </div>
     <p>The set needs <strong>${esc(row.color_name)} ${esc(row.name)}</strong> (${esc(row.part_num)}). That isn’t in storage, but something close is:</p>
     <ul class="parts nearlist">${items}</ul>
-    <div class="row"><button class="btn primary" value="ok">Close</button></div>`);
+    <div class="row"><button class="btn primary" value="ok">Close</button></div>`, { data: true });
   const d = document.getElementById('dlg');
   const toggle = (e) => {
     const b = e.target.closest('#nearInfo'); if (!b) return;
     const h = d.querySelector('#nearHelp'); h.hidden = !h.hidden; b.setAttribute('aria-expanded', String(!h.hidden));
   };
   d.addEventListener('click', toggle);
-  const v = await pending;
+  const { value: v, data } = await pending;
   d.removeEventListener('click', toggle);
-  if (typeof v === 'string' && v.startsWith('bin:')) location.hash = `#/bin/${v.slice(4)}`;
-  if (typeof v === 'string' && v.startsWith('match:')) return row.near[Number(v.slice(6))] || null;
+  if (typeof v === 'string' && v.startsWith('match:')) {
+    const i = Number(v.slice(6)); const near = row.near[i];
+    if (!near) return null;
+    const max = Math.max(1, Math.min(row.rem, near.x.line.qty));
+    return { near, qty: Math.max(1, Math.min(max, Math.trunc(Number(data.get(`nq${i}`))) || max)) };
+  }
   return null;
 }
 
 // Moves a near match out of storage into the set’s bin under the set’s own part number and colour.
 // The stored brick keeps a note of what it was logged as. Only ever runs when the user taps the button.
-async function treatAsMatch(row, bin, near) {
+async function treatAsMatch(row, bin, { near, qty: wanted }) {
   const line = near.x.line;
-  const qty = Math.min(row.rem, line.qty);
+  const qty = Math.min(wanted || row.rem, row.rem, line.qty);
   const now = new Date().toISOString();
   await db.put('inventory', qty === line.qty ? { ...line, qty: 0, deleted: true, updated: now } : { ...line, qty: line.qty - qty, updated: now });
   await bins.saveToBins({

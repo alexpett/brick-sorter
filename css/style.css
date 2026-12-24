@@ -820,3 +820,5 @@ a.btn.primary { color: var(--accent-ink); }
 .neardiff { margin-top: 6px; }
 .nearbtns { display: flex; gap: 8px; margin-top: 10px; }
 .nearbtns .btn { flex: 1 1 0; min-width: 0; }
+
+.nearitem .dlgstepper { margin: 10px 0 8px auto; width: fit-content; }

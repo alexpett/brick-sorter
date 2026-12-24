@@ -4,12 +4,12 @@ import * as db from '../db.js';
 import * as bins from '../bins.js';
 import * as refdata from '../data.js';
 import { esc, fmt, toast } from '../ui.js';
-import { info, refreshInfo, thumb, offerUndo } from './sorter.js';
+import { info, refreshInfo, thumb, offerUndo, pickColor } from './sorter.js';
 
 const safe = (rgb) => (/^[0-9a-f]{6}$/i.test(rgb || '') ? rgb : '999999');
 
 export function createTaker(el, { onDone, onChangePart } = {}) {
-  const st = { part: null, rows: [], take: new Map() }; // take: line id -> how many
+  const st = { part: null, rows: [], take: new Map(), colour: null, open: new Set() }; // take: line id -> how many; open: bin ids expanded
   el.classList.add('taker');
   el.hidden = true;
 
@@ -37,7 +37,7 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
     return `<li class="takerow${n ? ' on' : ''}" data-line="${esc(l.id)}">
       <span class="pinfo">
         <span class="pname"><span class="swatch${/^Trans/i.test(l.color_name) ? ' trans' : ''}" style="--c:#${esc(safe(l.rgb))}"></span>${esc(l.color_name)}${l.part_num !== st.part.part_num ? ` · ${esc(l.part_num)}` : ''}</span>
-        <span class="pmeta">${esc(r.label)} · <strong>${fmt(l.qty)}</strong> ${l.qty === 1 ? 'brick' : 'bricks'}${l.note ? ` · <em>${esc(l.note)}</em>` : ''}</span>
+        <span class="pmeta"><strong>${fmt(l.qty)}</strong> ${l.qty === 1 ? 'brick' : 'bricks'}${l.note ? ` · <em>${esc(l.note)}</em>` : ''}</span>
       </span>
       <span class="takectl">
         <span class="stepper pickstep" role="group" aria-label="How many to take">
@@ -50,19 +50,46 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
     </li>`;
   }
 
+  const visible = (rows) => rows.filter((r) => st.colour === null || r.line.color_id === st.colour);
+
+  // One heading per storage bin (icon, name, how many); tap it to open the bricks inside.
+  function groupsHtml(rows, pre) {
+    const by = new Map();
+    for (const r of rows) { if (!by.has(r.bin.id)) by.set(r.bin.id, { bin: r.bin, label: r.label, rows: [] }); by.get(r.bin.id).rows.push(r); }
+    const groups = [...by.values()].sort((x, y) => (x.bin.type === 'storage' ? 0 : 1) - (y.bin.type === 'storage' ? 0 : 1) || (x.bin.order ?? 0) - (y.bin.order ?? 0) || String(x.label).localeCompare(y.label));
+    return groups.map((g) => {
+      const n = g.rows.reduce((a, r) => a + r.line.qty, 0);
+      const picked = g.rows.reduce((a, r) => a + (st.take.get(r.line.id) || 0), 0);
+      const open = groups.length === 1 || st.open.has(pre + g.bin.id) || picked > 0;
+      return `<div class="takegroup">
+        <button type="button" class="card binrow pickgroup" data-tg="${esc(pre + g.bin.id)}" aria-expanded="${open}">
+          <span class="binchip big${g.bin.type === 'storage' ? ' store' : ''}"${bins.chipStyle(g.bin)}>${esc(g.bin.type === 'active' ? `Bin ${g.bin.number}` : bins.binShort(g.bin))}</span>
+          <div class="cardtext"><div class="cardname">${esc(g.label)}</div><div class="cardmeta">${fmt(n)} ${n === 1 ? 'brick' : 'bricks'}${picked ? ` · <strong>taking ${fmt(picked)}</strong>` : ''}</div></div>
+          <span class="chev" aria-hidden="true">${open ? '⌄' : '›'}</span>
+        </button>
+        ${open ? `<ul class="parts takelist">${g.rows.map(rowHtml).join('')}</ul>` : ''}
+      </div>`;
+    }).join('');
+  }
+
   function draw() {
-    const { mine, alike } = st.rows;
+    const mine = visible(st.rows.mine); const alike = visible(st.rows.alike);
     const total = [...st.take.values()].reduce((a, b) => a + b, 0);
     const have = mine.reduce((n, r) => n + r.line.qty, 0);
+    const colours = new Map();
+    for (const r of [...st.rows.mine, ...st.rows.alike]) { const c = colours.get(r.line.color_id) || { n: 0, name: r.line.color_name, rgb: r.line.rgb }; c.n += r.line.qty; colours.set(r.line.color_id, c); }
+    const cur = st.colour === null ? null : colours.get(st.colour);
+    st.colours = colours;
     el.innerHTML = `
       <div class="selpart">
         ${thumb(st.part.part_num, null)}
         <span class="pinfo"><span class="pname">${esc(st.part.name)}</span><span class="pmeta">${esc(st.part.part_num)}</span></span>
         <button type="button" class="btn small lozenge" id="takeChange">Change</button>
       </div>
-      ${mine.length ? `<h3 class="takehead">In storage · ${fmt(have)} ${have === 1 ? 'brick' : 'bricks'}</h3><ul class="parts takelist">${mine.map(rowHtml).join('')}</ul>`
-        : '<p class="empty">None of this brick is in storage.</p>'}
-      ${alike.length ? `<h3 class="takehead">Other versions of this brick</h3><p class="hint">Same piece under another part number. Nothing is chosen for you.</p><ul class="parts takelist">${alike.map(rowHtml).join('')}</ul>` : ''}
+      ${colours.size > 1 || cur ? `<div class="colorfilter"><button type="button" class="btn small lozenge redout" id="takeColour">${cur ? `<span class="swatch${/^Trans/i.test(cur.name) ? ' trans' : ''}" style="--c:#${esc(safe(cur.rgb))}"></span>${esc(cur.name)}` : 'Colour'}</button>${cur ? '<button type="button" class="btn small" id="takeColourClear">Clear</button>' : ''}</div>` : ''}
+      ${mine.length ? `<h3 class="takehead">In storage · ${fmt(have)} ${have === 1 ? 'brick' : 'bricks'}</h3>${groupsHtml(mine, 'm:')}`
+        : `<p class="empty">${st.colour === null ? 'None of this brick is in storage.' : 'None in that colour.'}</p>`}
+      ${alike.length ? `<h3 class="takehead">Other versions of this brick</h3><p class="hint">Same piece under another part number. Nothing is chosen for you.</p>${groupsHtml(alike, 'a:')}` : ''}
       ${mine.length || alike.length ? `<button type="button" class="btn primary block" id="takeGo" ${total ? '' : 'disabled'}>${total ? `Take ${fmt(total)} ${total === 1 ? 'brick' : 'bricks'}` : 'Choose how many to take'}</button>` : ''}`;
   }
 
@@ -73,7 +100,13 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
     if (v) st.take.set(id, v); else st.take.delete(id);
     // update in place so the keyboard and scroll position stay put
     const li = el.querySelector(`.takerow[data-line="${CSS.escape(id)}"]`);
+    const hd = li?.closest('.takegroup');
     if (li) { li.classList.toggle('on', v > 0); const inp = li.querySelector('input'); if (document.activeElement !== inp) inp.value = v; }
+    if (hd) {
+      const picked = [...hd.querySelectorAll('.takerow')].reduce((a, x) => a + (st.take.get(x.dataset.line) || 0), 0);
+      const meta = hd.querySelector('.cardmeta'); const base = meta.textContent.split(' · taking')[0];
+      meta.innerHTML = `${esc(base)}${picked ? ` · <strong>taking ${fmt(picked)}</strong>` : ''}`;
+    }
     const total = [...st.take.values()].reduce((a, b) => a + b, 0);
     const go = el.querySelector('#takeGo');
     if (go) { go.disabled = !total; go.textContent = total ? `Take ${fmt(total)} ${total === 1 ? 'brick' : 'bricks'}` : 'Choose how many to take'; }
@@ -81,6 +114,16 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
 
   el.addEventListener('click', async (e) => {
     if (e.target.closest('#takeChange')) { onChangePart?.(); return; }
+    if (e.target.closest('#takeColourClear')) { st.colour = null; st.take = new Map(); draw(); return; }
+    if (e.target.closest('#takeColour')) {
+      const only = new Map([...st.colours].map(([cid, c]) => [cid, c.n]));
+      const r = await pickColor(st.colour, { only, clearLabel: 'Show all colours', title: 'Colour Wall · in storage' });
+      if (r === null) return;
+      st.colour = r === 'clear' ? null : r; st.take = new Map(); draw();
+      return;
+    }
+    const tg = e.target.closest('[data-tg]');
+    if (tg) { const id = tg.dataset.tg; if (st.open.has(id)) st.open.delete(id); else st.open.add(id); draw(); return; }
     const li = e.target.closest('.takerow');
     if (li) {
       const id = li.dataset.line; const cur = st.take.get(id) || 0;
@@ -118,7 +161,7 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
 
   return {
     setPart(part) {
-      st.part = part; st.take = new Map(); st.rows = collect(part);
+      st.part = part; st.take = new Map(); st.colour = null; st.open = new Set(); st.rows = collect(part);
       el.hidden = false; draw();
     },
     clear() { st.part = null; st.take = new Map(); el.hidden = true; el.innerHTML = ''; },

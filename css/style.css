@@ -773,3 +773,11 @@ a.btn.primary { color: var(--accent-ink); }
 .taker .pname, .taker .pmeta { display: block; }
 .taker .selpart .pmeta { margin-top: 2px; }
 .takerow .pmeta { margin-top: 2px; }
+
+/* All bricks: bin headings, tag filter line */
+.countrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.countrow .hint { margin: 6px 0; }
+.binhead { display: flex; align-items: center; gap: 12px; padding: 14px 0 6px; list-style: none; border-bottom: 1px solid var(--border); }
+.binhead .binchip.big { width: 44px; height: 44px; font-size: .7rem; }
+#flagChips { display: flex; align-items: center; gap: 8px; }
+.countrow .chip { padding: 6px 14px; min-height: 0; font-size: .85rem; }

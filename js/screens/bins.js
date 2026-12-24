@@ -166,6 +166,8 @@ function loadPickOpen(binId) {
 }
 function savePickOpen(binId) { try { localStorage.setItem(pickKey(binId), JSON.stringify([...pickOpen])); } catch { /* memory is optional */ } }
 let pickOnly = false; // missing list: only bricks that are sitting in storage
+let flagFilter = new Set(); // tags to show: 'sticker' | 'printed' | 'other' (any of them)
+let groupByBin = true; // All bricks: results grouped under their storage bin
 let colorFilter = null; // colour id chosen with the Colour Wall (bin view)
 let offOnly = false; // storage bin: only lines outside the bin’s colour rule
 let neededOnly = false; // storage bin: only lines an active set still wants
@@ -209,7 +211,7 @@ async function treatAsMatch(row, bin, near) {
 }
 
 export async function renderBin(id, keepMode = false) {
-  if (!keepMode) { binMode = 'missing'; pickOnly = false; loadPickOpen(id); colorFilter = null; neededOnly = false; offOnly = false; }
+  if (!keepMode) { binMode = 'missing'; pickOnly = false; loadPickOpen(id); colorFilter = null; flagFilter = new Set(); neededOnly = false; offOnly = false; }
   const ctx = await bins.loadContext();
   const isAll = id === 'all';
   const bin = isAll ? null : ctx.bins.find((b) => b.id === id);
@@ -368,7 +370,8 @@ export async function renderBin(id, keepMode = false) {
         <button type="button" class="btn small lozenge redout" id="cfBtn" hidden>Filter</button>
       </div>
       <div class="colorfilter" id="colorChips"></div>
-      <p class="hint" id="count"></p>
+      <div class="colorfilter" id="flagChips" hidden></div>
+      <div class="countrow"><p class="hint" id="count"></p>${isAll ? `<button type="button" class="chip" id="groupToggle" aria-pressed="${groupByBin}">Grouped by bin</button>` : ''}</div>
       <div id="bulkRow" class="bulkrow" hidden></div>
       <div id="lineList"></div>
     </section>`;
@@ -376,7 +379,8 @@ export async function renderBin(id, keepMode = false) {
   const listEl = $('#lineList');
   let matchQ = null; let matchFn = null;
   const match = (l, q) => { if (q !== matchQ) { matchQ = q; matchFn = refdata.makeMatcher(q); } return !matchFn || matchFn(l._hay ??= refdata.normText(`${l.name} ${l.part_num} ${l.color_name} ${l.note || ''}`)); };
-  const byColor = (l) => colorFilter === null || l.color_id === colorFilter;
+  const byColor = (l) => (colorFilter === null || l.color_id === colorFilter) && (!flagFilter.size || [...flagFilter].some((f) => l[f]));
+  const FLAGS = [['sticker', 'Sticker'], ['printed', 'Printed'], ['other', 'Other']];
   const showMissing = isActive && binMode === 'missing';
   const offLines = !isAll && bin.type === 'storage' && bins.binPalette(bin).length ? lines.filter((l) => !bins.acceptsColour(bin, l.color_id)) : [];
   let shownLines = neededOnly && !isActive ? lines.filter((l) => wantedFor(l).length && ctx.bins.find((b) => b.id === l.bin_id)?.type === 'storage') : lines;
@@ -393,7 +397,10 @@ export async function renderBin(id, keepMode = false) {
   const drawChips = () => {
     const el = $('#colorChips');
     const cur = colorFilter === null ? null : chipMap.get(colorFilter);
-    $('#cfBtn').hidden = chipMap.size < 2 && colorFilter === null;
+    $('#cfBtn').hidden = chipMap.size < 2 && colorFilter === null && !flagFilter.size && !basePool.some((l) => l.sticker || l.printed || l.other);
+    const fe = $('#flagChips');
+    fe.hidden = !flagFilter.size;
+    fe.innerHTML = flagFilter.size ? `<span class="grow">Tagged: ${FLAGS.filter(([k]) => flagFilter.has(k)).map(([, n]) => n.toLowerCase()).join(' or ')}</span><button type="button" class="btn small" id="ffClear">Clear</button>` : '';
     el.hidden = !cur;
     el.innerHTML = cur ? `<span class="swatch lg${cur.trans ? ' trans' : ''}" style="--c:#${esc(safe(cur.rgb))}"></span><span class="grow">${esc(cur.name)} · ${fmt(cur.n)}</span><button type="button" class="btn small" id="cfClear">Clear</button>` : '';
   };
@@ -476,7 +483,7 @@ export async function renderBin(id, keepMode = false) {
             <span class="pname">${esc(l.name)}</span>
             <span class="pmeta">
               <span class="swatch${/^Trans/i.test(l.color_name) ? ' trans' : ''}" style="--c:#${esc(l.rgb)}"></span>
-              ${esc(l.color_name)}${l.part_num ? ` · ${esc(l.part_num)}` : ''}${tagsHtml(l)}${b ? ` · ${esc(b.type === 'active' ? `Bin ${b.number}` : b.label)}` : ''}
+              ${esc(l.color_name)}${l.part_num ? ` · ${esc(l.part_num)}` : ''}${tagsHtml(l)}${b && !(isAll && groupByBin) ? ` · ${esc(b.type === 'active' ? `Bin ${b.number}` : b.label)}` : ''}
               ${l.note ? `<br><em>${esc(l.note)}</em>` : ''}
               ${wants.length ? `<br><span class="tag warn">Wanted: ${wants.map((w) => `Bin ${w.bin.number} (${fmt(w.rem)})`).join(', ')}</span>` : ''}
             </span>
@@ -490,16 +497,33 @@ export async function renderBin(id, keepMode = false) {
     // to the end, or when you tap the button, so the page stays quick and the keyboard doesn't stall.
     pager?.disconnect();
     const PAGE = 60;
-    if (isActive || shown.length <= PAGE * 2) {
-      listEl.innerHTML = `<ul class="parts">${shown.map(lineHtml).join('')}</ul>`;
+    // All bricks: one heading per bin that has matches (with its icon and how many bricks match); bins with none don't appear.
+    const grouped = isAll && groupByBin;
+    let entries = shown;
+    if (grouped) {
+      const rank = (b) => (b ? (b.type === 'storage' ? [0, b.order ?? 0, b.label] : [1, b.number ?? 0, '']) : [2, 0, '']);
+      const by = new Map();
+      for (const l of shown) { if (!by.has(l.bin_id)) by.set(l.bin_id, []); by.get(l.bin_id).push(l); }
+      const order = [...by.keys()].sort((x, y) => { const a = rank(binById.get(x)), b = rank(binById.get(y)); return a[0] - b[0] || a[1] - b[1] || String(a[2]).localeCompare(b[2]); });
+      entries = [];
+      for (const k of order) { const items = by.get(k); entries.push({ head: binById.get(k) || null, n: partCount(items), kinds: items.length }); entries.push(...items); }
+    }
+    const entryHtml = (x) => {
+      if (!x.head && 'head' in x) return `<li class="binhead"><span class="pinfo"><span class="pname">Other</span><span class="pmeta">${fmt(x.n)} ${x.n === 1 ? 'brick' : 'bricks'}</span></span></li>`;
+      if (!x.head) return lineHtml(x);
+      const b = x.head;
+      return `<li class="binhead"><span class="binchip big${b.type === 'storage' ? ' store' : ''}"${bins.chipStyle(b)}>${esc(b.type === 'active' ? `Bin ${b.number}` : bins.binShort(b))}</span><span class="pinfo"><span class="pname">${esc(b.type === 'active' ? `Bin ${b.number}` : b.label)}</span><span class="pmeta">${fmt(x.n)} ${x.n === 1 ? 'brick' : 'bricks'} matching</span></span></li>`;
+    };
+    if (isActive || entries.length <= PAGE * 2) {
+      listEl.innerHTML = `<ul class="parts">${entries.map(entryHtml).join('')}</ul>`;
     } else {
       listEl.innerHTML = '<ul class="parts"></ul><div class="moreRow"><button type="button" class="btn" id="moreBtn"></button></div>';
       const ul = listEl.querySelector('ul'); const more = listEl.querySelector('#moreBtn'); let n = 0;
       const next = () => {
-        const end = Math.min(n + PAGE, shown.length);
-        ul.insertAdjacentHTML('beforeend', shown.slice(n, end).map(lineHtml).join(''));
+        const end = Math.min(n + PAGE, entries.length);
+        ul.insertAdjacentHTML('beforeend', entries.slice(n, end).map(entryHtml).join(''));
         n = end;
-        if (n >= shown.length) { more.parentElement.remove(); pager?.disconnect(); } else more.textContent = `Show more · ${fmt(shown.length - n)} left`;
+        if (n >= entries.length) { more.parentElement.remove(); pager?.disconnect(); } else more.textContent = `Show more · ${fmt(shown.length - entries.slice(0, n).filter((e) => !('head' in e)).length)} left`;
       };
       more.addEventListener('click', next);
       if ('IntersectionObserver' in window) {
@@ -513,20 +537,25 @@ export async function renderBin(id, keepMode = false) {
   drawChips();
   draw('');
   $('#colorChips').closest('.panel').addEventListener('click', async (e) => {
-    if (!e.target.closest('#cfClear, #cfBtn')) return;
+    if (e.target.closest('#groupToggle')) { groupByBin = !groupByBin; e.target.closest('#groupToggle').setAttribute('aria-pressed', String(groupByBin)); draw($('#filter').value); return; }
+    if (!e.target.closest('#cfClear, #ffClear, #cfBtn')) return;
     if (e.target.closest('#cfClear')) colorFilter = null;
+    else if (e.target.closest('#ffClear')) flagFilter = new Set();
     else if (e.target.closest('#cfBtn')) {
       for (;;) {
         const c = colorFilter === null ? null : chipMap.get(colorFilter);
         const v = await openDialog(`
           <h2>Filter inventory</h2>
           <button class="btn block editrow" value="colour" formnovalidate><span>Colour</span><small>${c ? `${esc(c.name)} · ${fmt(c.n)}` : 'Any colour'}</small></button>
+          <p class="hint">Tagged as (shows bricks with any you choose):</p>
+          <div class="flagrow">${FLAGS.map(([k, n]) => `<button class="chip" value="flag-${k}" aria-pressed="${flagFilter.has(k)}" formnovalidate>${n}</button>`).join('')}</div>
           <div class="row spread">
             <button class="btn" value="clear" formnovalidate>Clear filter</button>
             <span class="grow"></span>
             <button class="btn primary" value="done" formnovalidate>Done</button>
           </div>`);
-        if (v === 'clear') { colorFilter = null; break; }
+        if (v === 'clear') { colorFilter = null; flagFilter = new Set(); break; }
+        if (v?.startsWith('flag-')) { const k = v.slice(5); if (flagFilter.has(k)) flagFilter.delete(k); else flagFilter.add(k); continue; }
         if (v !== 'colour') break;
         const only = new Map([...chipMap].map(([cid, x]) => [cid, x.n]));
         const r = await pickColor(colorFilter, { only, clearLabel: 'Show all colours', title: 'Colour Wall · this bin' });

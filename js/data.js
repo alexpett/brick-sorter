@@ -250,7 +250,8 @@ export function nameSimilarity(a, b) {
   if (shared / Math.max(A.size, B.size) < 0.5) return 0; // one name is much longer: probably a different brick
   return shared / Math.min(A.size, B.size);
 }
-export const sameDims = (a, b) => { const x = dimsOf(a), y = dimsOf(b); return x.length > 0 && x.join('|') === y.join('|'); };
+// Sizes must agree when either name has one; names with no size at all (bushes, pins) can still be compared.
+export const sameDims = (a, b) => dimsOf(a).join('|') === dimsOf(b).join('|');
 // The words that differ, for showing in the info dialog.
 export function nameDiff(a, b) {
   const A = tokens(a).filter((w) => w !== 'x'), B = tokens(b).filter((w) => w !== 'x');

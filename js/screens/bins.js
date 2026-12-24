@@ -1196,7 +1196,7 @@ async function editLine(line, ctx, draft = {}) {
     };
     await refreshInfo();
     await loadColorState();
-    const picked = await pickColor(keep.color);
+    const picked = await pickColor(keep.color, { swatch: true });
     if (picked !== null) keep.color = picked;
     return editLine(line, ctx, keep);
   }

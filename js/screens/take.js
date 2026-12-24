@@ -170,5 +170,6 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
       el.hidden = false; draw();
     },
     clear() { st.part = null; st.take = new Map(); el.hidden = true; el.innerHTML = ''; },
+    get part() { return st.part; },
   };
 }

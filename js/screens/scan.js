@@ -21,8 +21,33 @@ let typeFilter = null; // part category id chosen in the Filter dialog (null = e
 const resolved = new Map(); // brickognize id (lower) -> part | null, filled by lookups
 
 export function stopCamera() {
-  if (stream) for (const t of stream.getTracks()) t.stop();
+  if (stream) for (const t of stream.getTracks()) { t.onended = null; t.onmute = null; t.stop(); }
   stream = null;
+}
+
+// The camera counts as working only while its track is live and sending frames.
+const streamLive = () => { const t = stream?.getVideoTracks()[0]; return !!t && t.readyState === 'live' && !t.muted; };
+
+// Back to the “tap the round button” state, e.g. after the phone took the camera away.
+function resetCamera() {
+  stopCamera();
+  if (!root?.isConnected) return;
+  const v = $r('#cam');
+  if (v) { v.srcObject = null; }
+  const msg = $r('#viewerMsg');
+  const live = !$r('#shutter').classList.contains('again'); // a photo on screen stays where it is
+  if (msg && live) msg.textContent = 'Tap the round button to start the camera';
+  const sh = $r('#shutter');
+  if (sh && live) sh.setAttribute('aria-label', 'Start the camera');
+  if (sh) sh.disabled = false;
+}
+
+let watching = false;
+function watchCamera() {
+  if (watching) return; watching = true;
+  // Leaving the app releases the camera; coming back asks for a fresh start instead of a frozen picture.
+  document.addEventListener('visibilitychange', () => { if (root?.isConnected && stream) resetCamera(); });
+  window.addEventListener('pagehide', () => stopCamera());
 }
 
 const $r = (sel) => root?.querySelector(sel);
@@ -72,6 +97,7 @@ export async function renderScan() {
     onDone: () => showLive(true),
     onChangePart: () => { taker.clear(); root.classList.remove('compact'); $r('#matches').hidden = false; },
   });
+  watchCamera();
   root.addEventListener('click', onClick);
   root.addEventListener('input', (e) => { if (e.target.id === 'q') { query = e.target.value; drawResults(); } });
   $r('#filePick').addEventListener('change', onFile);
@@ -92,6 +118,7 @@ async function startCamera() {
     stopCamera();
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
     if (!root?.isConnected) { stopCamera(); return; }
+    for (const t of stream.getTracks()) { t.onended = resetCamera; t.onmute = () => { if (document.visibilityState === 'visible' && stream) setTimeout(() => { if (stream && !streamLive()) resetCamera(); }, 1500); }; }
     const v = $r('#cam');
     v.srcObject = stream;
     await v.play().catch(() => {});
@@ -183,10 +210,24 @@ async function typeFilterDialog() {
   drawSearch();
 }
 
+// Add and Take share the same camera and search. If a brick is already chosen (or a photo has been
+// identified) it stays that way: the chosen brick just opens in the other mode.
+async function switchMode(want) {
+  const part = sorter.part || taker.part;
+  const photoShown = $r('#shutter').classList.contains('again');
+  takeMode = want;
+  drawMode();
+  sorter.clear(); taker.clear();
+  if (part && !part.unrec) { await select(part); return; }
+  root.classList.remove('compact');
+  $r('#matches').hidden = false;
+  if (!photoShown) drawSearch(); // with a photo on screen, leave its matches alone
+}
+
 async function onClick(e) {
   if (e.target.closest('#modeSwitch, #modeAdd, #modeTake')) {
     const want = e.target.closest('#modeSwitch') ? !takeMode : !!e.target.closest('#modeTake');
-    if (want !== takeMode) { takeMode = want; sorter.clear(); taker.clear(); root.classList.remove('compact'); $r('#matches').hidden = false; drawMode(); drawSearch(); }
+    if (want !== takeMode) await switchMode(want);
     return;
   }
   if (e.target.closest('#logFilter')) { await typeFilterDialog(); return; }
@@ -199,10 +240,14 @@ async function onClick(e) {
   if (e.target.closest('#shutter')) {
     hideUndo(); // using the camera again: the last save is settled
     if (busy) return;
+    if (stream && !streamLive()) resetCamera(); // the phone took it away: start over
     if (!stream) { await startCamera(); showLive(); return; } // the first tap switches the camera on
     if ($r('#shutter').classList.contains('again')) { showLive(); return; }
     const v = $r('#cam');
-    if (!v || !v.videoWidth) { toast('The camera isn’t ready yet.'); return; }
+    if (!v || !v.videoWidth) {
+      // frozen or never started: restart it rather than leaving the button dead
+      await startCamera(); showLive(true); toast('Restarted the camera. Tap again.'); return;
+    }
     await handle(v, recog.visibleCrop(v)); // send only what the viewer shows
     return;
   }

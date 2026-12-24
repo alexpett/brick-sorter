@@ -9,7 +9,7 @@ import { info, refreshInfo, thumb, offerUndo, pickColor } from './sorter.js';
 const safe = (rgb) => (/^[0-9a-f]{6}$/i.test(rgb || '') ? rgb : '999999');
 
 export function createTaker(el, { onDone, onChangePart } = {}) {
-  const st = { part: null, rows: [], take: new Map(), colour: null, open: new Set() }; // take: line id -> how many; open: bin ids expanded
+  const st = { part: null, rows: [], take: new Map(), colour: null, flags: new Set(), open: new Set() }; // take: line id -> how many; open: bin ids expanded
   el.classList.add('taker');
   el.hidden = true;
 
@@ -50,7 +50,8 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
     </li>`;
   }
 
-  const visible = (rows) => rows.filter((r) => st.colour === null || r.line.color_id === st.colour);
+  const FLAGS = [['sticker', 'Sticker'], ['printed', 'Printed'], ['other', 'Other']];
+  const visible = (rows) => rows.filter((r) => (st.colour === null || r.line.color_id === st.colour) && (!st.flags.size || [...st.flags].some((f) => r.line[f])));
 
   // One heading per storage bin (icon, name, how many); tap it to open the bricks inside.
   function groupsHtml(rows, pre) {
@@ -79,6 +80,8 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
     const colours = new Map();
     for (const r of [...st.rows.mine, ...st.rows.alike]) { const c = colours.get(r.line.color_id) || { n: 0, name: r.line.color_name, rgb: r.line.rgb }; c.n += r.line.qty; colours.set(r.line.color_id, c); }
     const cur = st.colour === null ? null : colours.get(st.colour);
+    const all = [...st.rows.mine, ...st.rows.alike];
+    const anyFlags = all.some((r) => r.line.sticker || r.line.printed || r.line.other);
     st.colours = colours;
     el.innerHTML = `
       <div class="selpart">
@@ -86,9 +89,9 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
         <span class="pinfo"><span class="pname">${esc(st.part.name)}</span><span class="pmeta">${esc(st.part.part_num)}</span></span>
         <button type="button" class="btn small lozenge" id="takeChange">Change</button>
       </div>
-      ${colours.size > 1 || cur ? `<div class="colorfilter"><button type="button" class="btn small lozenge redout" id="takeColour">${cur ? `<span class="swatch${/^Trans/i.test(cur.name) ? ' trans' : ''}" style="--c:#${esc(safe(cur.rgb))}"></span>${esc(cur.name)}` : 'Colour'}</button>${cur ? '<button type="button" class="btn small" id="takeColourClear">Clear</button>' : ''}</div>` : ''}
+      ${colours.size > 1 || cur || anyFlags || st.flags.size ? `<div class="takefilters"><button type="button" class="btn small lozenge redout" id="takeColour">${cur ? `<span class="swatch${/^Trans/i.test(cur.name) ? ' trans' : ''}" style="--c:#${esc(safe(cur.rgb))}"></span>${esc(cur.name)}` : 'Colour'}</button>${cur ? '<button type="button" class="btn small" id="takeColourClear">Clear</button>' : ''}${FLAGS.filter(([k]) => anyFlags || st.flags.has(k)).map(([k, n]) => `<button type="button" class="chip" data-flag="${k}" aria-pressed="${st.flags.has(k)}">${n}</button>`).join('')}</div>` : ''}
       ${mine.length ? `<h3 class="takehead">In storage · ${fmt(have)} ${have === 1 ? 'brick' : 'bricks'}</h3>${groupsHtml(mine, 'm:')}`
-        : `<p class="empty">${st.colour === null ? 'None of this brick is in storage.' : 'None in that colour.'}</p>`}
+        : `<p class="empty">${st.colour === null && !st.flags.size ? 'None of this brick is in storage.' : 'Nothing matches that filter.'}</p>`}
       ${alike.length ? `<h3 class="takehead">Other versions of this brick</h3><p class="hint">Same piece under another part number. Nothing is chosen for you.</p>${groupsHtml(alike, 'a:')}` : ''}
       ${mine.length || alike.length ? `<button type="button" class="btn primary block" id="takeGo" ${total ? '' : 'disabled'}>${total ? `Take ${fmt(total)} ${total === 1 ? 'brick' : 'bricks'}` : 'Choose how many to take'}</button>` : ''}`;
   }
@@ -114,6 +117,8 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
 
   el.addEventListener('click', async (e) => {
     if (e.target.closest('#takeChange')) { onChangePart?.(); return; }
+    const fl = e.target.closest('[data-flag]');
+    if (fl) { const k = fl.dataset.flag; if (st.flags.has(k)) st.flags.delete(k); else st.flags.add(k); st.take = new Map(); draw(); return; }
     if (e.target.closest('#takeColourClear')) { st.colour = null; st.take = new Map(); draw(); return; }
     if (e.target.closest('#takeColour')) {
       const only = new Map([...st.colours].map(([cid, c]) => [cid, c.n]));
@@ -161,7 +166,7 @@ export function createTaker(el, { onDone, onChangePart } = {}) {
 
   return {
     setPart(part) {
-      st.part = part; st.take = new Map(); st.colour = null; st.open = new Set(); st.rows = collect(part);
+      st.part = part; st.take = new Map(); st.colour = null; st.flags = new Set(); st.open = new Set(); st.rows = collect(part);
       el.hidden = false; draw();
     },
     clear() { st.part = null; st.take = new Map(); el.hidden = true; el.innerHTML = ''; },

@@ -167,6 +167,7 @@ function loadPickOpen(binId) {
 function savePickOpen(binId) { try { localStorage.setItem(pickKey(binId), JSON.stringify([...pickOpen])); } catch { /* memory is optional */ } }
 let pickOnly = false; // missing list: only bricks that are sitting in storage
 let flagFilter = new Set(); // tags to show: 'sticker' | 'printed' | 'other' (any of them)
+let openBins = new Set(); // All bricks: bins whose bricks are shown
 let groupByBin = true; // All bricks: results grouped under their storage bin
 let colorFilter = null; // colour id chosen with the Colour Wall (bin view)
 let offOnly = false; // storage bin: only lines outside the bin’s colour rule
@@ -211,7 +212,7 @@ async function treatAsMatch(row, bin, near) {
 }
 
 export async function renderBin(id, keepMode = false) {
-  if (!keepMode) { binMode = 'missing'; pickOnly = false; loadPickOpen(id); colorFilter = null; flagFilter = new Set(); neededOnly = false; offOnly = false; }
+  if (!keepMode) { binMode = 'missing'; pickOnly = false; loadPickOpen(id); colorFilter = null; flagFilter = new Set(); openBins = new Set(); neededOnly = false; offOnly = false; }
   const ctx = await bins.loadContext();
   const isAll = id === 'all';
   const bin = isAll ? null : ctx.bins.find((b) => b.id === id);
@@ -506,13 +507,21 @@ export async function renderBin(id, keepMode = false) {
       for (const l of shown) { if (!by.has(l.bin_id)) by.set(l.bin_id, []); by.get(l.bin_id).push(l); }
       const order = [...by.keys()].sort((x, y) => { const a = rank(binById.get(x)), b = rank(binById.get(y)); return a[0] - b[0] || a[1] - b[1] || String(a[2]).localeCompare(b[2]); });
       entries = [];
-      for (const k of order) { const items = by.get(k); entries.push({ head: binById.get(k) || null, n: partCount(items), kinds: items.length }); entries.push(...items); }
+      const single = order.length === 1;
+      for (const k of order) {
+        const items = by.get(k); const open = single || openBins.has(k);
+        entries.push({ head: binById.get(k) || null, key: k, n: partCount(items), open });
+        if (open) entries.push(...items);
+      }
     }
     const entryHtml = (x) => {
-      if (!x.head && 'head' in x) return `<li class="binhead"><span class="pinfo"><span class="pname">Other</span><span class="pmeta">${fmt(x.n)} ${x.n === 1 ? 'brick' : 'bricks'}</span></span></li>`;
-      if (!x.head) return lineHtml(x);
-      const b = x.head;
-      return `<li class="binhead"><span class="binchip big${b.type === 'storage' ? ' store' : ''}"${bins.chipStyle(b)}>${esc(b.type === 'active' ? `Bin ${b.number}` : bins.binShort(b))}</span><span class="pinfo"><span class="pname">${esc(b.type === 'active' ? `Bin ${b.number}` : b.label)}</span><span class="pmeta">${fmt(x.n)} ${x.n === 1 ? 'brick' : 'bricks'} matching</span></span></li>`;
+      if ('head' in x) {
+        const b = x.head;
+        const name = !b ? 'Other' : b.type === 'active' ? `Bin ${b.number}` : b.label;
+        const chip = b ? `<span class="binchip big${b.type === 'storage' ? ' store' : ''}"${bins.chipStyle(b)}>${esc(b.type === 'active' ? `Bin ${b.number}` : bins.binShort(b))}</span>` : '';
+        return `<li class="binhead"><button type="button" class="card binrow pickgroup" data-bg="${esc(x.key)}" aria-expanded="${x.open}">${chip}<div class="cardtext"><div class="cardname">${esc(name)}</div><div class="cardmeta">${fmt(x.n)} ${x.n === 1 ? 'brick' : 'bricks'} matching</div></div><span class="chev" aria-hidden="true">${x.open ? '⌄' : '›'}</span></button></li>`;
+      }
+      return lineHtml(x);
     };
     if (isActive || entries.length <= PAGE * 2) {
       listEl.innerHTML = `<ul class="parts">${entries.map(entryHtml).join('')}</ul>`;
@@ -523,7 +532,7 @@ export async function renderBin(id, keepMode = false) {
         const end = Math.min(n + PAGE, entries.length);
         ul.insertAdjacentHTML('beforeend', entries.slice(n, end).map(entryHtml).join(''));
         n = end;
-        if (n >= entries.length) { more.parentElement.remove(); pager?.disconnect(); } else more.textContent = `Show more · ${fmt(shown.length - entries.slice(0, n).filter((e) => !('head' in e)).length)} left`;
+        if (n >= entries.length) { more.parentElement.remove(); pager?.disconnect(); } else more.textContent = `Show more · ${fmt(entries.length - n)} left`;
       };
       more.addEventListener('click', next);
       if ('IntersectionObserver' in window) {
@@ -537,6 +546,8 @@ export async function renderBin(id, keepMode = false) {
   drawChips();
   draw('');
   $('#colorChips').closest('.panel').addEventListener('click', async (e) => {
+    const bg = e.target.closest('[data-bg]');
+    if (bg) { const k = bg.dataset.bg; if (openBins.has(k)) openBins.delete(k); else openBins.add(k); draw($('#filter').value); return; }
     if (e.target.closest('#groupToggle')) { groupByBin = !groupByBin; e.target.closest('#groupToggle').setAttribute('aria-pressed', String(groupByBin)); draw($('#filter').value); return; }
     if (!e.target.closest('#cfClear, #ffClear, #cfBtn')) return;
     if (e.target.closest('#cfClear')) colorFilter = null;

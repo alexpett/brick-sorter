@@ -785,3 +785,9 @@ a.btn.primary { color: var(--accent-ink); }
 .takegroup { margin-top: 8px; }
 .takegroup .pickgroup { width: 100%; }
 .takegroup .takelist { margin: 0 0 4px; padding-left: 4px; }
+
+.takefilters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 4px; }
+.takefilters .chip { padding: 8px 14px; min-height: 0; font-size: .9rem; }
+.binhead { padding: 6px 0 0; border-bottom: 0; display: block; }
+.binhead .pickgroup { margin: 4px 0; }
+.takefilters { gap: 6px; } .takefilters .chip, .takefilters .btn { padding: 7px 11px; }

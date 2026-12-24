@@ -175,8 +175,14 @@ let neededOnly = false; // storage bin: only lines an active set still wants
 
 // Explains a possible match in storage. The app never counts or moves it by itself: the user decides.
 async function nearMatchDialog(row) {
-  const why = { 'other colour': 'This is the same part in a different colour. Either it was logged in the wrong colour, or the set’s list uses a colour that looks the same to you.', 'other part number': 'This looks like the same accessory under a different part number. Rebrickable lists near-identical moulds separately, so it may be a labelling difference between the scan and the set’s parts list.' };
-  const items = row.near.map((n, i) => `<li><span class="pinfo"><span class="pname">${esc(n.x.line.name || n.x.line.part_num)}</span>
+  const why = { 'other colour': 'This is the same part in a different colour. Either it was logged in the wrong colour, or the set’s list uses a colour that looks the same to you.', 'similar name': 'The names are very close but not identical, so check the differences listed under each one before you decide. Angles, studs and stoppers can matter for how a model is built.', 'other part number': 'This looks like the same accessory under a different part number. Rebrickable lists near-identical moulds separately, so it may be a labelling difference between the scan and the set’s parts list.' };
+  const diffHtml = (n) => {
+    if (n.why === 'other colour') return '';
+    const d = refdata.nameDiff(row.name, n.x.line.name);
+    if (!d.onlyA.length && !d.onlyB.length) return '';
+    return `<span class="pmeta nearwhy">Set has: <em>${esc(d.onlyA.join(' ') || 'nothing different')}</em><br>You have: <em>${esc(d.onlyB.join(' ') || 'nothing different')}</em></span>`;
+  };
+  const items = row.near.map((n, i) => `<li><span class="pinfo"><span class="pname">${esc(n.x.line.name || n.x.line.part_num)}</span>${diffHtml(n)}${n.known ? '<span class="pmeta nearwhy">You have treated these two as a match before.</span>' : ''}
       <span class="pmeta"><span class="swatch${n.x.line.is_trans ? ' trans' : ''}" style="--c:#${esc(safeRgb(n.x.line.rgb))}"></span> ${esc(n.x.line.color_name)} · ${esc(n.x.line.part_num)} · ${fmt(n.x.line.qty)} in <strong>${esc(n.x.bin.label)}</strong><br><em>${esc(n.why)}</em></span></span>
       <span class="nearbtns"><button class="btn small lozenge primary" value="match:${i}" formnovalidate>Treat as a match</button><button class="btn small lozenge" value="bin:${esc(n.x.bin.id)}" formnovalidate>Open ${esc(n.x.bin.label)}</button></span></li>`).join('');
   const reasons = [...new Set(row.near.map((n) => n.why))].map((w) => `<p class="hint">${esc(why[w])}</p>`).join('');
@@ -207,6 +213,8 @@ async function treatAsMatch(row, bin, near) {
     items: [{ binId: bin.id, qty }],
     log: false,
   });
+  const pairs = (await db.getSetting('matchedPairs')) || {};
+  await db.setSetting('matchedPairs', { ...pairs, [`${row.part_num}|${line.part_num}`]: true });
   toast(`Treated ${fmt(qty)} × ${line.color_name} ${line.part_num} as ${row.color_name} ${row.part_num} and moved it to Bin ${bin.number}.`);
   return true;
 }
@@ -257,12 +265,15 @@ export async function renderBin(id, keepMode = false) {
     const accKey = (name) => String(name || '').toLowerCase().replace(/[\[(].*$/, '').split(/\s+/).filter(Boolean).slice(0, 3).join(' ');
     const byPart = new Map();
     const byAcc = new Map();
+    const byColCat = new Map(); // same colour and category, for name-based near matches
+    const pairs = (await db.getSetting('matchedPairs')) || {}; // 'set part|stored part' pairs you have treated as a match before
     const byLoose = new Map(); // same piece, different mould (hollow / solid clip, assemblies)
     for (const list of stock.values()) {
       for (const x of list) {
         if (!byPart.has(x.line.part_num)) byPart.set(x.line.part_num, []);
         byPart.get(x.line.part_num).push(x);
         if (x.line.cat_id === 27) { const k = accKey(x.line.name); if (!byAcc.has(k)) byAcc.set(k, []); byAcc.get(k).push(x); }
+        { const ck = `${x.line.color_id}|${x.line.cat_id}`; if (!byColCat.has(ck)) byColCat.set(ck, []); byColCat.get(ck).push(x); }
         const lk = refdata.looseKey(x.line.name); if (lk) { if (!byLoose.has(lk)) byLoose.set(lk, []); byLoose.get(lk).push(x); }
       }
     }
@@ -273,7 +284,14 @@ export async function renderBin(id, keepMode = false) {
         const otherColour = (byPart.get(m.part_num) || []).filter((x) => x.line.color_id !== m.color_id);
         const similar = m.cat_id === 27 ? (byAcc.get(accKey(m.name)) || []).filter((x) => x.line.part_num !== m.part_num) : [];
         const moulds = (byLoose.get(refdata.looseKey(m.name)) || []).filter((x) => x.line.part_num !== m.part_num && x.line.color_id === m.color_id && !similar.includes(x));
-        m.near = [...otherColour.map((x) => ({ x, why: 'other colour' })), ...similar.map((x) => ({ x, why: 'other part number' })), ...moulds.map((x) => ({ x, why: 'other part number' }))].slice(0, 3);
+        const have = new Set([...similar, ...moulds]);
+        const known = [...stock.values()].flat().filter((x) => pairs[`${m.part_num}|${x.line.part_num}`] && x.line.color_id === m.color_id && !have.has(x));
+        known.forEach((x) => have.add(x));
+        const fuzzy = (byColCat.get(`${m.color_id}|${m.cat_id}`) || [])
+          .filter((x) => !have.has(x) && x.line.part_num !== m.part_num && refdata.sameDims(m.name, x.line.name))
+          .map((x) => ({ x, score: refdata.nameSimilarity(m.name, x.line.name) })).filter((c) => c.score >= 0.7)
+          .sort((a, b) => b.score - a.score);
+        m.near = [...known.map((x) => ({ x, why: 'other part number', known: true })), ...otherColour.map((x) => ({ x, why: 'other colour' })), ...similar.map((x) => ({ x, why: 'other part number' })), ...moulds.map((x) => ({ x, why: 'other part number' })), ...fuzzy.map((c) => ({ x: c.x, why: 'similar name' }))].slice(0, 3);
       }
     }
   }

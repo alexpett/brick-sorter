@@ -805,3 +805,5 @@ a.btn.primary { color: var(--accent-ink); }
 .reqtile .pinfo { min-width: 0; }
 .reqtile .pname, .reqtile .pmeta { display: block; }
 .takehero .editbtn { position: static; }
+.nearwhy { display: block; margin-top: 4px; }
+.nearwhy em { font-style: normal; font-weight: 600; color: var(--text); }

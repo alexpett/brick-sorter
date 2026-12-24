@@ -234,3 +234,26 @@ export function coloursInFamily(family) {
 export const looseKey = (name) => String(name || '').toLowerCase()
   .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\b(hollow|solid)\s+(clip|pin|stud|studs)\b/g, ' ')
   .replace(/[^a-z0-9]+/g, ' ').trim();
+
+// ---------- near matches by name ----------
+// Two parts that are probably the same brick listed under different names or moulds
+// ("Brick Sloped Inverted 33° 3 x 1 with Internal Stopper..." and "...34° 3 x 1 without Internal Stopper").
+const STOP = new Set(['with', 'and', 'without', 'the', 'of', 'no', 'a', 'x']);
+const tokens = (name) => normText(name).split(' ').filter(Boolean);
+const keyTokens = (name) => new Set(tokens(name).filter((w) => !STOP.has(w)));
+export const dimsOf = (name) => (normText(name).match(DIMS) || []).map((d) => d.split(' x ').map(Number).sort((a, b) => a - b).join('x')).sort();
+// Share of the shorter name's words that the other name has too (0 to 1), and 0 when the names are too different in length.
+export function nameSimilarity(a, b) {
+  const A = keyTokens(a), B = keyTokens(b);
+  if (!A.size || !B.size) return 0;
+  let shared = 0; for (const w of A) if (B.has(w)) shared++;
+  if (shared / Math.max(A.size, B.size) < 0.5) return 0; // one name is much longer: probably a different brick
+  return shared / Math.min(A.size, B.size);
+}
+export const sameDims = (a, b) => { const x = dimsOf(a), y = dimsOf(b); return x.length > 0 && x.join('|') === y.join('|'); };
+// The words that differ, for showing in the info dialog.
+export function nameDiff(a, b) {
+  const A = tokens(a).filter((w) => w !== 'x'), B = tokens(b).filter((w) => w !== 'x');
+  const sa = new Set(A), sb = new Set(B);
+  return { onlyA: [...new Set(A.filter((w) => !sb.has(w)))], onlyB: [...new Set(B.filter((w) => !sa.has(w)))] };
+}

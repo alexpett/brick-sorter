@@ -486,7 +486,7 @@ export async function renderBin(id, keepMode = false) {
             ${(() => { const n = from ? Math.min(l.rem, from.qty) : l.rem;
               const step = `<div class="stepper pickstep" role="group" aria-label="Quantity"><button type="button" data-step="-1" aria-label="One fewer">−</button><input class="pqty" type="number" inputmode="numeric" min="1" max="${n}" step="1" value="1" aria-label="Quantity"><button type="button" data-step="1" aria-label="One more">+</button></div>`;
               if (from) return `${step}<button type="button" class="btn small lozenge primary" data-take="${esc(l.id)}" data-from="${esc(from.bin.id)}">Found</button>`;
-              return `${step}<button type="button" class="btn small lozenge primary" data-found="${esc(l.id)}">Found</button>${l.avail ? `<button type="button" class="btn small lozenge redout" data-take="${esc(l.id)}">Take from storage</button>` : ''}`; })()}
+              return `${step}<button type="button" class="btn small lozenge primary" data-found="${esc(l.id)}">Found</button>`; })()}
           </span>
         </li>`;
       if (pickOnly) {
@@ -697,7 +697,7 @@ export async function renderBin(id, keepMode = false) {
     const fb = e.target.closest('[data-found]');
     if (fb) {
       const row = missing.find((l) => l.id === fb.dataset.found);
-      if (row && await withUndo('found bricks', () => markFound(row, bin, Number(fb.closest('li').querySelector('.pqty')?.value) || null))) await celebrate();
+      if (row && await withUndo('found bricks', () => foundBricks(row, bin, Number(fb.closest('li').querySelector('.pqty')?.value) || null))) await celebrate();
       return;
     }
     const mv = e.target.closest('[data-move]');
@@ -789,6 +789,18 @@ export async function confirmAbandon(binId) {
 }
 
 // ---------- Mark a missing brick as found ----------
+
+// One “Found” for everything: bricks already logged in storage are moved out of it (so nothing is counted twice);
+// any beyond what storage holds are added as newly found.
+async function foundBricks(row, bin, qty = null) {
+  const want = Math.min(qty || row.rem, row.rem);
+  const fromStore = Math.min(want, row.avail || 0);
+  if (!fromStore) return markFound(row, bin, qty);
+  const rest = want - fromStore;
+  if (!(await takeFromStorage(row, bin, null, fromStore, rest > 0))) return false;
+  if (rest > 0) await markFound(row, bin, rest);
+  return true;
+}
 
 async function markFound(row, bin, fixedQty = null) {
   let qty = fixedQty ? Math.min(fixedQty, row.rem) : row.rem;

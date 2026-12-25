@@ -842,3 +842,8 @@ li.part:has(.pickstep) .btns { flex: 1 0 100%; display: grid; grid-template-colu
 li.part:has(.pickstep) .btns .pickstep { grid-column: 1 / -1; justify-self: end; align-self: auto; width: auto; }
 li.part:has(.pickstep) .btns .btn { width: 100%; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
 li.part:has(.pickstep) .btns .btn:only-of-type { grid-column: 1 / -1; }
+
+/* one Found button, the same width as the stepper above it, on the right */
+li.part:has(.pickstep) .btns { display: grid; grid-template-columns: max-content; justify-content: end; }
+li.part:has(.pickstep) .btns .pickstep, li.part:has(.pickstep) .btns .btn { grid-column: 1; justify-self: stretch; }
+li.part:has(.pickstep) .btns .btn:only-of-type { grid-column: 1; }

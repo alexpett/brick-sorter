@@ -832,3 +832,13 @@ a.btn.primary { color: var(--accent-ink); }
 .lbfig figcaption { margin-top: 8px; text-align: center; font-weight: 600; color: var(--text); }
 .lbclose { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface, #fff); color: var(--text); display: grid; place-items: center; padding: 0; cursor: pointer; }
 .thumb img, .setimg img { cursor: zoom-in; }
+
+/* set page rows: info on top, controls underneath, so long text and wide buttons can't collide */
+li.part:has(.pickstep) { flex-wrap: wrap; align-items: flex-start; row-gap: 10px; }
+li.part:has(.pickstep) .pname, li.part:has(.pickstep) .pmeta { display: block; }
+li.part:has(.pickstep) .pmeta > br:first-child { display: none; }
+li.part:has(.pickstep) .tag.sm { white-space: normal; display: inline-block; max-width: 100%; line-height: 1.35; padding: 1px 6px; }
+li.part:has(.pickstep) .btns { flex: 1 0 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: stretch; }
+li.part:has(.pickstep) .btns .pickstep { grid-column: 1 / -1; justify-self: end; align-self: auto; width: auto; }
+li.part:has(.pickstep) .btns .btn { width: 100%; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
+li.part:has(.pickstep) .btns .btn:only-of-type { grid-column: 1 / -1; }

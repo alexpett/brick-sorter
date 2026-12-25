@@ -790,14 +790,31 @@ export async function confirmAbandon(binId) {
 
 // ---------- Mark a missing brick as found ----------
 
-// One “Found” for everything: bricks already logged in storage are moved out of it (so nothing is counted twice);
-// any beyond what storage holds are added as newly found.
+// “Found” on a set row. If the brick is logged in storage, ask where it came from so nothing is counted twice:
+// a storage bin (it is moved out of there) or “found loose” (added as a new brick).
 async function foundBricks(row, bin, qty = null) {
   const want = Math.min(qty || row.rem, row.rem);
-  const fromStore = Math.min(want, row.avail || 0);
-  if (!fromStore) return markFound(row, bin, qty);
+  if (!row.avail) return markFound(row, bin, qty);
+  const perBin = new Map();
+  for (const x of row.stock) { const g = perBin.get(x.bin.id) || { bin: x.bin, n: 0 }; g.n += x.line.qty; perBin.set(x.bin.id, g); }
+  const opts = [...perBin.values()].sort((x, y) => (x.bin.order ?? 0) - (y.bin.order ?? 0));
+  const tile = (g) => `<button class="card binrow pickgroup" value="bin:${esc(g.bin.id)}">
+      <span class="binchip big store"${bins.chipStyle(g.bin)}>${esc(bins.binShort(g.bin))}</span>
+      <div class="cardtext"><div class="cardname">${esc(g.bin.label)}</div><div class="cardmeta">${fmt(g.n)} ${g.n === 1 ? 'brick' : 'bricks'} here${g.n < want ? ` · ${fmt(want - g.n)} more added as found` : ''}</div></div>
+    </button>`;
+  const value = await openDialog(`
+    <h2>Where did ${want === 1 ? 'it' : `these ${fmt(want)}`} come from?</h2>
+    <p class="hint">${esc(row.name)} · ${esc(row.color_name)} · ${esc(row.part_num)}. This one is logged in storage. Pick the bin you took ${want === 1 ? 'it' : 'them'} from so the count stays right.</p>
+    <div class="fromlist">${opts.map(tile).join('')}</div>
+    <button class="btn lozenge fromloose" value="new">I found ${want === 1 ? 'it' : 'them'} loose (not from a bin)</button>
+    <div class="row"><button class="btn" value="cancel" formnovalidate>Cancel</button></div>`);
+  if (!value || value === 'cancel') return false;
+  if (value === 'new') return markFound(row, bin, want);
+  const fromId = value.slice(4);
+  const here = perBin.get(fromId)?.n || 0;
+  const fromStore = Math.min(want, here);
   const rest = want - fromStore;
-  if (!(await takeFromStorage(row, bin, null, fromStore, rest > 0))) return false;
+  if (!(await takeFromStorage(row, bin, fromId, fromStore, rest > 0))) return false;
   if (rest > 0) await markFound(row, bin, rest);
   return true;
 }

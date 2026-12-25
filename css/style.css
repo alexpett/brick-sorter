@@ -847,3 +847,8 @@ li.part:has(.pickstep) .btns .btn:only-of-type { grid-column: 1 / -1; }
 li.part:has(.pickstep) .btns { display: grid; grid-template-columns: max-content; justify-content: end; }
 li.part:has(.pickstep) .btns .pickstep, li.part:has(.pickstep) .btns .btn { grid-column: 1; justify-self: stretch; }
 li.part:has(.pickstep) .btns .btn:only-of-type { grid-column: 1; }
+
+/* "Where did these come from?" */
+.fromlist { display: grid; gap: 8px; margin: 10px 0; }
+.fromlist .binrow { width: 100%; text-align: left; }
+.fromloose { width: 100%; }
